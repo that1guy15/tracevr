@@ -8,13 +8,249 @@
 </head>
 <body>
   <div id="app">
+
+    <!-- ==================== HEADER ==================== -->
     <header class="app-header">
       <h1 class="logo">TraceVR</h1>
+      <nav class="header-actions">
+        <button id="help-btn" class="btn btn-icon" type="button" aria-label="Help">
+          <span class="btn-icon-label">?</span>
+        </button>
+        <button id="settings-btn" class="btn btn-icon" type="button" aria-label="Settings">
+          <span class="btn-icon-label">&#9881;</span>
+        </button>
+      </nav>
     </header>
+
+    <!-- WebXR AR Status Bar -->
+    <div id="xr-status-bar" class="xr-status-bar">
+      <span class="xr-status-indicator"></span>
+      <span class="xr-status-text">Checking WebXR support...</span>
+    </div>
+
     <main class="app-main">
-      <p class="placeholder-text">TraceVR is loading...</p>
+
+      <!-- ==================== SECTION 01 — SELECT IMAGE ==================== -->
+      <section class="app-section" id="section-select">
+        <div class="section-header">
+          <span class="section-number">01</span>
+          <h2 class="section-title">Select Image</h2>
+        </div>
+
+        <div class="section-body">
+          <!-- Upload Zone -->
+          <div id="upload-zone" class="upload-zone" role="button" tabindex="0" aria-label="Tap to upload or drag and drop an image">
+            <div class="upload-zone-content">
+              <span class="upload-zone-icon">+</span>
+              <p class="upload-zone-text">Tap to upload or drag &amp; drop</p>
+              <p class="upload-zone-hint">Supports JPG, PNG, WebP, SVG</p>
+            </div>
+            <input type="file" id="file-input" accept="image/*" hidden>
+          </div>
+
+          <!-- URL Input -->
+          <div class="url-input-group">
+            <label for="url-input" class="sr-only">Image URL</label>
+            <input type="url" id="url-input" class="input-field" placeholder="Paste image URL...">
+            <button id="url-load-btn" class="btn btn-secondary" type="button">Load</button>
+          </div>
+
+          <!-- Image Library Grid -->
+          <div id="library-grid" class="library-grid" role="list" aria-label="Image library"></div>
+        </div>
+      </section>
+
+      <!-- ==================== SECTION 02 — ADJUST IMAGE ==================== -->
+      <section class="app-section" id="section-adjust">
+        <div class="section-header">
+          <span class="section-number">02</span>
+          <h2 class="section-title">Adjust Image</h2>
+        </div>
+
+        <div class="section-body">
+          <!-- Preview Area -->
+          <div id="preview-container" class="preview-container">
+            <canvas id="preview-canvas" class="preview-canvas"></canvas>
+          </div>
+
+          <!-- Crop Controls -->
+          <fieldset class="control-group">
+            <legend class="control-group-label">Crop</legend>
+
+            <div class="crop-presets">
+              <button id="crop-free" class="btn btn-preset btn-preset-active" type="button">Free</button>
+              <button id="crop-1-1" class="btn btn-preset" type="button">1:1</button>
+              <button id="crop-4-3" class="btn btn-preset" type="button">4:3</button>
+              <button id="crop-3-4" class="btn btn-preset" type="button">3:4</button>
+              <button id="crop-16-9" class="btn btn-preset" type="button">16:9</button>
+              <button id="crop-9-16" class="btn btn-preset" type="button">9:16</button>
+              <button id="crop-2-3" class="btn btn-preset" type="button">2:3</button>
+              <button id="crop-3-2" class="btn btn-preset" type="button">3:2</button>
+            </div>
+
+            <div class="slider-row">
+              <label class="slider-label" for="crop-x">X Offset</label>
+              <input type="range" id="crop-x" class="slider" min="0" max="100" value="0">
+              <span class="slider-value" data-for="crop-x">0</span>
+            </div>
+
+            <div class="slider-row">
+              <label class="slider-label" for="crop-y">Y Offset</label>
+              <input type="range" id="crop-y" class="slider" min="0" max="100" value="0">
+              <span class="slider-value" data-for="crop-y">0</span>
+            </div>
+
+            <div class="slider-row">
+              <label class="slider-label" for="crop-w">Width</label>
+              <input type="range" id="crop-w" class="slider" min="10" max="100" value="100">
+              <span class="slider-value" data-for="crop-w">100</span>
+            </div>
+
+            <div class="slider-row">
+              <label class="slider-label" for="crop-h">Height</label>
+              <input type="range" id="crop-h" class="slider" min="10" max="100" value="100">
+              <span class="slider-value" data-for="crop-h">100</span>
+            </div>
+          </fieldset>
+
+          <!-- Opacity -->
+          <div class="control-group">
+            <div class="slider-row">
+              <label class="slider-label" for="opacity-slider">Opacity</label>
+              <input type="range" id="opacity-slider" class="slider" min="5" max="100" value="60">
+              <span class="slider-value" data-for="opacity-slider">60%</span>
+            </div>
+          </div>
+
+          <!-- Scale -->
+          <div class="control-group">
+            <div class="slider-row">
+              <label class="slider-label" for="scale-slider">Scale</label>
+              <input type="range" id="scale-slider" class="slider" min="0.1" max="5.0" step="0.1" value="1.0">
+              <span class="slider-value" data-for="scale-slider">1.0m</span>
+            </div>
+          </div>
+
+          <!-- Brightness -->
+          <div class="control-group">
+            <div class="slider-row">
+              <label class="slider-label" for="brightness-slider">Brightness</label>
+              <input type="range" id="brightness-slider" class="slider" min="-100" max="100" value="0">
+              <span class="slider-value" data-for="brightness-slider">0</span>
+            </div>
+          </div>
+
+          <!-- Contrast -->
+          <div class="control-group">
+            <div class="slider-row">
+              <label class="slider-label" for="contrast-slider">Contrast</label>
+              <input type="range" id="contrast-slider" class="slider" min="-100" max="100" value="0">
+              <span class="slider-value" data-for="contrast-slider">0</span>
+            </div>
+          </div>
+
+          <!-- Invert Toggle -->
+          <div class="control-group">
+            <div class="toggle-row">
+              <label class="toggle-label" for="invert-toggle">Invert</label>
+              <label class="toggle-switch">
+                <input type="checkbox" id="invert-toggle">
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Outline Toggle -->
+          <div class="control-group">
+            <div class="toggle-row">
+              <label class="toggle-label" for="outline-toggle">Outline</label>
+              <label class="toggle-switch">
+                <input type="checkbox" id="outline-toggle">
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Edge Sensitivity (visible only when outline is ON) -->
+          <div id="edge-sensitivity-group" class="control-group edge-sensitivity-group" hidden>
+            <div class="slider-row">
+              <label class="slider-label" for="edge-sensitivity-slider">Edge Sensitivity</label>
+              <input type="range" id="edge-sensitivity-slider" class="slider" min="1" max="100" value="30">
+              <span class="slider-value" data-for="edge-sensitivity-slider">30</span>
+            </div>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="action-buttons">
+            <button id="reset-all-btn" class="btn btn-secondary" type="button">Reset All</button>
+            <button id="clear-btn" class="btn btn-danger" type="button">Clear</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== SECTION 03 — LAUNCH AR ==================== -->
+      <section class="app-section" id="section-launch">
+        <div class="section-header">
+          <span class="section-number">03</span>
+          <h2 class="section-title">Launch AR</h2>
+        </div>
+
+        <div class="section-body">
+          <!-- Controller Reference Diagram -->
+          <div id="controller-diagram" class="controller-diagram" aria-label="Controller reference diagram">
+            <p class="controller-diagram-placeholder">Controller diagram will load here</p>
+          </div>
+
+          <!-- CTA Button -->
+          <button id="enter-ar-btn" class="btn btn-cta" type="button">Enter AR Tracing Mode</button>
+
+          <!-- Quest 2 Notice -->
+          <p class="quest-notice">
+            Quest 2 users: passthrough will appear in grayscale. Quest 3 and newer support full-color passthrough.
+          </p>
+
+          <!-- Non-Quest Warning (hidden by default) -->
+          <div id="ar-not-supported" class="ar-warning" hidden>
+            <p class="ar-warning-text">
+              WebXR immersive-ar is not supported on this device. Please open TraceVR in the Meta Quest browser.
+            </p>
+          </div>
+        </div>
+      </section>
+
     </main>
+
+    <!-- ==================== AR OVERLAY (hidden by default) ==================== -->
+    <div id="ar-overlay" class="ar-overlay" hidden>
+      <!-- Top-left Status -->
+      <div id="ar-status" class="ar-status">
+        <span class="ar-status-item" id="ar-pin-state">Unpinned</span>
+        <span class="ar-status-item" id="ar-opacity-display">60%</span>
+        <span class="ar-status-item" id="ar-scale-display">1.0m</span>
+      </div>
+
+      <!-- Bottom Control Bar -->
+      <div id="ar-controls" class="ar-controls">
+        <button id="ar-opacity-btn" class="btn ar-control-btn" type="button" aria-label="Cycle opacity">
+          Opacity
+        </button>
+        <button id="ar-scale-down-btn" class="btn ar-control-btn" type="button" aria-label="Decrease scale">
+          Scale &minus;
+        </button>
+        <button id="ar-scale-up-btn" class="btn ar-control-btn" type="button" aria-label="Increase scale">
+          Scale +
+        </button>
+        <button id="ar-pin-btn" class="btn ar-control-btn" type="button" aria-label="Toggle pin">
+          Pin
+        </button>
+        <button id="ar-exit-btn" class="btn ar-control-btn ar-control-btn-exit" type="button" aria-label="Exit AR">
+          Exit
+        </button>
+      </div>
+    </div>
+
   </div>
+
   <script type="module" src="/js/app.js"></script>
 </body>
 </html>

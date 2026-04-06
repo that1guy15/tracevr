@@ -1,4 +1,472 @@
 // TraceVR — Main App Controller
+import { ImageLibrary, showToast } from './library.js';
+import { ImageProcessor } from './image-tools.js';
+
+const imageProcessor = new ImageProcessor();
+
+// ─── App State ─────────────────────────────────────────────
+const state = {
+  selectedImage: null,   // { id, originalName, width, height, fullUrl, ... }
+  sourceImage: null,     // HTMLImageElement of the loaded full-size image
+  settings: {
+    cropPreset: 'free',
+    cropX: 0,
+    cropY: 0,
+    cropW: 100,
+    cropH: 100,
+    opacity: 60,
+    scale: 1.0,
+    brightness: 0,
+    contrast: 0,
+    invert: false,
+    outline: false,
+    edgeSensitivity: 30
+  }
+};
+
+export { state };
+
+// ─── Default settings snapshot for reset ───────────────────
+const DEFAULT_SETTINGS = { ...state.settings };
+
+// ─── Crop preset ratios ────────────────────────────────────
+const CROP_PRESETS = {
+  free:   null,
+  '1:1':  1 / 1,
+  '4:3':  4 / 3,
+  '3:4':  3 / 4,
+  '16:9': 16 / 9,
+  '9:16': 9 / 16,
+  '2:3':  2 / 3,
+  '3:2':  3 / 2
+};
+
+// Map crop button IDs to preset keys
+const CROP_BTN_MAP = {
+  'crop-free':  'free',
+  'crop-1-1':   '1:1',
+  'crop-4-3':   '4:3',
+  'crop-3-4':   '3:4',
+  'crop-16-9':  '16:9',
+  'crop-9-16':  '9:16',
+  'crop-2-3':   '2:3',
+  'crop-3-2':   '3:2'
+};
+
+// ─── Slider config ─────────────────────────────────────────
+// Maps DOM slider id → state key, display suffix, and parser
+const SLIDER_CONFIG = {
+  'crop-x':                  { key: 'cropX',           suffix: '%' },
+  'crop-y':                  { key: 'cropY',           suffix: '%' },
+  'crop-w':                  { key: 'cropW',           suffix: '%' },
+  'crop-h':                  { key: 'cropH',           suffix: '%' },
+  'opacity-slider':          { key: 'opacity',         suffix: '%' },
+  'scale-slider':            { key: 'scale',           suffix: 'm',  parse: parseFloat },
+  'brightness-slider':       { key: 'brightness',      suffix: '' },
+  'contrast-slider':         { key: 'contrast',        suffix: '' },
+  'edge-sensitivity-slider': { key: 'edgeSensitivity', suffix: '' }
+};
+
+// ─── Module-level references ───────────────────────────────
+let library = null;
+
+// ─── DOM Ready ─────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
   console.log('TraceVR v1.0.0 loaded');
+  initLibrary();
+  checkWebXRSupport();
+  wireUploadZone();
+  wireUrlLoad();
+  wireCropPresets();
+  wireSliders();
+  wireToggles();
+  wireActionButtons();
 });
+
+// ─── 1. Image Library ──────────────────────────────────────
+function initLibrary() {
+  const gridEl = document.getElementById('library-grid');
+  if (!gridEl) {
+    console.error('Missing #library-grid element');
+    return;
+  }
+
+  library = new ImageLibrary(gridEl, onImageSelected);
+  library.loadImages();
+}
+
+/**
+ * Called when user clicks a library card.
+ */
+async function onImageSelected(imageData) {
+  state.selectedImage = imageData;
+
+  try {
+    const img = await loadImage(imageData.fullUrl);
+    state.sourceImage = img;
+    updatePreview();
+
+    // Scroll to adjust section
+    const adjustSection = document.getElementById('section-adjust');
+    if (adjustSection) {
+      adjustSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  } catch (err) {
+    showToast('Failed to load full-size image', 'error');
+    console.error('onImageSelected:', err);
+  }
+}
+
+/**
+ * Load an image by URL, returning a promise that resolves to an HTMLImageElement.
+ */
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
+    img.src = url;
+  });
+}
+
+// ─── 2. WebXR Support Check ────────────────────────────────
+async function checkWebXRSupport() {
+  const statusBar = document.getElementById('xr-status-bar');
+  const statusIndicator = statusBar?.querySelector('.xr-status-indicator');
+  const statusText = statusBar?.querySelector('.xr-status-text');
+  const arBtn = document.getElementById('enter-ar-btn');
+  const notSupportedEl = document.getElementById('ar-not-supported');
+
+  let supported = false;
+  try {
+    supported = await navigator.xr?.isSessionSupported('immersive-ar');
+  } catch {
+    supported = false;
+  }
+
+  if (supported) {
+    if (statusText) statusText.textContent = 'WebXR AR: Supported';
+    if (statusBar) statusBar.classList.add('ready');
+  } else {
+    if (statusText) statusText.textContent = 'WebXR AR: Not available';
+    if (statusBar) statusBar.classList.add('not-supported');
+    if (arBtn) arBtn.disabled = true;
+    if (notSupportedEl) notSupportedEl.hidden = false;
+  }
+}
+
+// ─── 3. Upload Zone ────────────────────────────────────────
+function wireUploadZone() {
+  const uploadZone = document.getElementById('upload-zone');
+  const fileInput = document.getElementById('file-input');
+
+  if (!uploadZone || !fileInput) return;
+
+  // Click zone to trigger file picker
+  uploadZone.addEventListener('click', () => fileInput.click());
+
+  // File input change
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files[0];
+    if (file && library) {
+      await library.uploadFile(file);
+    }
+    fileInput.value = ''; // reset so same file can be re-uploaded
+  });
+
+  // Drag-and-drop
+  uploadZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    uploadZone.classList.add('drag-over');
+  });
+
+  uploadZone.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    uploadZone.classList.remove('drag-over');
+  });
+
+  uploadZone.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    uploadZone.classList.remove('drag-over');
+
+    const file = e.dataTransfer.files[0];
+    if (file && library) {
+      await library.uploadFile(file);
+    }
+  });
+}
+
+// ─── 4. URL Load ───────────────────────────────────────────
+function wireUrlLoad() {
+  const urlInput = document.getElementById('url-input');
+  const urlBtn = document.getElementById('url-load-btn');
+
+  if (!urlInput || !urlBtn) return;
+
+  urlBtn.addEventListener('click', async () => {
+    const url = urlInput.value.trim();
+    if (!url) {
+      showToast('Enter an image URL', 'error');
+      return;
+    }
+
+    try {
+      const img = await loadImage(url);
+      state.selectedImage = {
+        id: null,
+        originalName: url.split('/').pop() || 'url-image',
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+        fullUrl: url
+      };
+      state.sourceImage = img;
+      updatePreview();
+
+      if (library) library.clearSelection();
+
+      const adjustSection = document.getElementById('section-adjust');
+      if (adjustSection) {
+        adjustSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+
+      showToast('Image loaded from URL', 'success');
+    } catch {
+      showToast('Failed to load image from URL', 'error');
+    }
+  });
+}
+
+// ─── 5. Crop Presets ───────────────────────────────────────
+function wireCropPresets() {
+  const buttons = document.querySelectorAll('.crop-presets .btn-preset');
+
+  buttons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const preset = CROP_BTN_MAP[btn.id];
+      if (!preset) return;
+
+      state.settings.cropPreset = preset;
+
+      // Update active button
+      buttons.forEach(b => {
+        b.classList.remove('btn-preset-active');
+      });
+      btn.classList.add('btn-preset-active');
+
+      // Auto-calculate crop dimensions for ratio presets
+      applyCropPreset(preset);
+      syncSlidersToState();
+      updatePreview();
+    });
+  });
+}
+
+/**
+ * Apply crop preset ratio: adjust cropW/cropH and center the crop area.
+ */
+function applyCropPreset(preset) {
+  const ratio = CROP_PRESETS[preset];
+  if (!ratio) {
+    // Free mode: reset to full image
+    state.settings.cropX = 0;
+    state.settings.cropY = 0;
+    state.settings.cropW = 100;
+    state.settings.cropH = 100;
+    return;
+  }
+
+  // Fit the largest rectangle of the given ratio inside 100x100
+  let w, h;
+  if (ratio >= 1) {
+    w = 100;
+    h = 100 / ratio;
+  } else {
+    h = 100;
+    w = 100 * ratio;
+  }
+
+  // Center it
+  state.settings.cropW = Math.round(w);
+  state.settings.cropH = Math.round(h);
+  state.settings.cropX = Math.round((100 - w) / 2);
+  state.settings.cropY = Math.round((100 - h) / 2);
+}
+
+// ─── 6. Sliders ────────────────────────────────────────────
+function wireSliders() {
+  for (const [sliderId, config] of Object.entries(SLIDER_CONFIG)) {
+    const slider = document.getElementById(sliderId);
+    if (!slider) continue;
+
+    // Set initial value from state
+    slider.value = state.settings[config.key];
+    updateSliderDisplay(sliderId, config);
+
+    slider.addEventListener('input', () => {
+      const parse = config.parse || parseInt;
+      state.settings[config.key] = parse(slider.value);
+      updateSliderDisplay(sliderId, config);
+      updatePreview();
+    });
+  }
+}
+
+/**
+ * Update the value display span next to a slider.
+ * Finds the span with data-for matching the slider id.
+ */
+function updateSliderDisplay(sliderId, config) {
+  const displayEl = document.querySelector(`.slider-value[data-for="${sliderId}"]`);
+  if (!displayEl) return;
+
+  const val = state.settings[config.key];
+  displayEl.textContent = `${val}${config.suffix}`;
+}
+
+/**
+ * Sync all slider DOM elements to the current state values.
+ */
+function syncSlidersToState() {
+  for (const [sliderId, config] of Object.entries(SLIDER_CONFIG)) {
+    const slider = document.getElementById(sliderId);
+    if (!slider) continue;
+    slider.value = state.settings[config.key];
+    updateSliderDisplay(sliderId, config);
+  }
+}
+
+// ─── 7. Toggles ────────────────────────────────────────────
+function wireToggles() {
+  const invertToggle = document.getElementById('invert-toggle');
+  const outlineToggle = document.getElementById('outline-toggle');
+  const edgeGroup = document.getElementById('edge-sensitivity-group');
+
+  if (invertToggle) {
+    invertToggle.checked = state.settings.invert;
+    invertToggle.addEventListener('change', () => {
+      state.settings.invert = invertToggle.checked;
+      updatePreview();
+    });
+  }
+
+  if (outlineToggle) {
+    outlineToggle.checked = state.settings.outline;
+    outlineToggle.addEventListener('change', () => {
+      state.settings.outline = outlineToggle.checked;
+      // Show/hide edge sensitivity controls
+      if (edgeGroup) {
+        edgeGroup.hidden = !outlineToggle.checked;
+      }
+      updatePreview();
+    });
+
+    // Initial visibility
+    if (edgeGroup) {
+      edgeGroup.hidden = !state.settings.outline;
+    }
+  }
+}
+
+// ─── 8. Action Buttons ─────────────────────────────────────
+function wireActionButtons() {
+  // Reset All
+  const resetBtn = document.getElementById('reset-all-btn');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      Object.assign(state.settings, { ...DEFAULT_SETTINGS });
+      syncSlidersToState();
+
+      // Reset toggles
+      const invertToggle = document.getElementById('invert-toggle');
+      const outlineToggle = document.getElementById('outline-toggle');
+      const edgeGroup = document.getElementById('edge-sensitivity-group');
+      if (invertToggle) invertToggle.checked = false;
+      if (outlineToggle) outlineToggle.checked = false;
+      if (edgeGroup) edgeGroup.hidden = true;
+
+      // Reset crop preset buttons
+      const cropBtns = document.querySelectorAll('.crop-presets .btn-preset');
+      cropBtns.forEach(b => {
+        b.classList.toggle('btn-preset-active', b.id === 'crop-free');
+      });
+
+      updatePreview();
+      showToast('Settings reset', 'info');
+    });
+  }
+
+  // Clear (deselect image)
+  const clearBtn = document.getElementById('clear-btn');
+  if (clearBtn) {
+    clearBtn.addEventListener('click', () => {
+      state.selectedImage = null;
+      state.sourceImage = null;
+      if (library) library.clearSelection();
+      clearPreview();
+    });
+  }
+
+  // Enter AR (stub)
+  const arBtn = document.getElementById('enter-ar-btn');
+  if (arBtn) {
+    arBtn.addEventListener('click', () => {
+      if (!state.sourceImage) {
+        showToast('Select an image first', 'error');
+        return;
+      }
+      // Stub: will call ARSession.start() when ar-session.js is implemented
+      showToast('AR session not yet implemented', 'info');
+    });
+  }
+}
+
+// ─── 9. Preview ────────────────────────────────────────────
+function updatePreview() {
+  if (!state.sourceImage) return;
+
+  const canvas = document.getElementById('preview-canvas');
+  if (!canvas) return;
+
+  const ctx = canvas.getContext('2d');
+  const s = state.settings;
+
+  // Use ImageProcessor for the full pipeline
+  const dataURL = imageProcessor.getProcessedDataURL(state.sourceImage, s);
+
+  // Draw the processed result onto the preview canvas
+  const previewImg = new Image();
+  previewImg.onload = () => {
+    canvas.width = previewImg.naturalWidth;
+    canvas.height = previewImg.naturalHeight;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.globalAlpha = s.opacity / 100;
+    ctx.drawImage(previewImg, 0, 0);
+    ctx.globalAlpha = 1.0;
+  };
+  previewImg.src = dataURL;
+
+  // Update all slider value displays
+  syncSliderDisplays();
+}
+
+/**
+ * Clear the preview canvas.
+ */
+function clearPreview() {
+  const canvas = document.getElementById('preview-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+/**
+ * Refresh all slider value displays from current state.
+ */
+function syncSliderDisplays() {
+  for (const [sliderId, config] of Object.entries(SLIDER_CONFIG)) {
+    updateSliderDisplay(sliderId, config);
+  }
+}
