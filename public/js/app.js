@@ -2,9 +2,13 @@
 import { ImageLibrary, showToast } from './library.js';
 import { ImageProcessor } from './image-tools.js';
 import { ARSession } from './ar-session.js';
+import { InputManager } from './ar-input.js';
+import { ARUI } from './ar-ui.js';
 
 const imageProcessor = new ImageProcessor();
 let arSession = null;
+let inputManager = null;
+const arUI = new ARUI();
 
 // ─── App State ─────────────────────────────────────────────
 const state = {
@@ -425,21 +429,60 @@ function wireActionButtons() {
         arSession = new ARSession();
 
         arSession.onSessionEnd = () => {
-          // Return to setup UI
-          const overlay = document.getElementById('ar-overlay');
-          if (overlay) overlay.hidden = true;
+          // Return to setup UI, preserve settings
+          arUI.hide();
+          inputManager = null;
           showToast('AR session ended', 'info');
         };
 
         // Start the AR session (must be synchronous with click)
         await arSession.start(dataURL, state.settings);
 
-        // Show AR overlay
-        const overlay = document.getElementById('ar-overlay');
-        if (overlay) overlay.hidden = false;
+        // Set up InputManager
+        const renderer = arSession.getRenderer();
+        inputManager = new InputManager(renderer);
 
-        // Update AR status displays
-        updateARStatus();
+        inputManager.onPin = (isPinned) => {
+          arUI.updatePinState(isPinned);
+          if (isPinned) arUI.showLocked();
+        };
+        inputManager.onOpacityChange = (newOpacity) => {
+          state.settings.opacity = newOpacity;
+          arUI.updateOpacity(newOpacity);
+        };
+        inputManager.onOutlineToggle = () => {
+          state.settings.outline = !state.settings.outline;
+          arUI.setOutline(state.settings.outline);
+        };
+        inputManager.onSettingsToggle = () => {
+          arUI.showSettingsPanel(!arUI._settingsVisible);
+        };
+        inputManager.onFineMode = (active) => {
+          arUI.setFineMode(active);
+        };
+        inputManager.onUndo = () => {
+          showToast('Undo', 'info');
+        };
+
+        // Wire frame callback for controller input
+        let lastTimestamp = 0;
+        arSession.onFrameCallback = (session, frame, refSpace) => {
+          const now = frame.predictedDisplayTime || performance.now();
+          const dt = lastTimestamp ? (now - lastTimestamp) / 1000 : 0.016;
+          lastTimestamp = now;
+          inputManager.update(session, frame, refSpace, Math.min(dt, 0.1));
+
+          // Sync scale display
+          const currentScale = renderer.getScale();
+          state.settings.scale = parseFloat(currentScale.toFixed(1));
+          arUI.updateScale(currentScale);
+        };
+
+        // Show AR UI overlay
+        arUI.show();
+        arUI.updateOpacity(state.settings.opacity);
+        arUI.updateScale(state.settings.scale);
+        arUI.updatePinState(false);
       } catch (err) {
         console.error('AR session error:', err);
         showToast('Failed to start AR session: ' + err.message, 'error');
