@@ -1,8 +1,10 @@
 // TraceVR — Main App Controller
 import { ImageLibrary, showToast } from './library.js';
 import { ImageProcessor } from './image-tools.js';
+import { ARSession } from './ar-session.js';
 
 const imageProcessor = new ImageProcessor();
+let arSession = null;
 
 // ─── App State ─────────────────────────────────────────────
 const state = {
@@ -407,18 +409,46 @@ function wireActionButtons() {
     });
   }
 
-  // Enter AR (stub)
+  // Enter AR
   const arBtn = document.getElementById('enter-ar-btn');
   if (arBtn) {
-    arBtn.addEventListener('click', () => {
+    arBtn.addEventListener('click', async () => {
       if (!state.sourceImage) {
         showToast('Select an image first', 'error');
         return;
       }
-      // Stub: will call ARSession.start() when ar-session.js is implemented
-      showToast('AR session not yet implemented', 'info');
+
+      // Pre-process image BEFORE requesting session (user gesture requirement)
+      const dataURL = imageProcessor.getProcessedDataURL(state.sourceImage, state.settings);
+
+      try {
+        arSession = new ARSession();
+
+        arSession.onSessionEnd = () => {
+          // Return to setup UI
+          const overlay = document.getElementById('ar-overlay');
+          if (overlay) overlay.hidden = true;
+          showToast('AR session ended', 'info');
+        };
+
+        // Start the AR session (must be synchronous with click)
+        await arSession.start(dataURL, state.settings);
+
+        // Show AR overlay
+        const overlay = document.getElementById('ar-overlay');
+        if (overlay) overlay.hidden = false;
+
+        // Update AR status displays
+        updateARStatus();
+      } catch (err) {
+        console.error('AR session error:', err);
+        showToast('Failed to start AR session: ' + err.message, 'error');
+      }
     });
   }
+
+  // AR overlay buttons
+  wireAROverlayButtons();
 }
 
 // ─── 9. Preview ────────────────────────────────────────────
@@ -470,3 +500,83 @@ function syncSliderDisplays() {
     updateSliderDisplay(sliderId, config);
   }
 }
+
+// ─── 10. AR Overlay Controls ──────────────────────────────
+const OPACITY_CYCLE = [25, 50, 75, 100];
+
+function wireAROverlayButtons() {
+  const opacityBtn = document.getElementById('ar-opacity-btn');
+  const scaleDownBtn = document.getElementById('ar-scale-down-btn');
+  const scaleUpBtn = document.getElementById('ar-scale-up-btn');
+  const pinBtn = document.getElementById('ar-pin-btn');
+  const exitBtn = document.getElementById('ar-exit-btn');
+
+  if (opacityBtn) {
+    opacityBtn.addEventListener('click', () => {
+      if (!arSession?.isActive()) return;
+      const renderer = arSession.getRenderer();
+      const current = Math.round((renderer.mesh?.material.opacity || 0.6) * 100);
+      const idx = OPACITY_CYCLE.indexOf(current);
+      const next = OPACITY_CYCLE[(idx + 1) % OPACITY_CYCLE.length];
+      renderer.setOpacity(next / 100);
+      state.settings.opacity = next;
+      updateARStatus();
+    });
+  }
+
+  if (scaleDownBtn) {
+    scaleDownBtn.addEventListener('click', () => {
+      if (!arSession?.isActive()) return;
+      const renderer = arSession.getRenderer();
+      const current = renderer.getScale();
+      const next = Math.max(0.1, current - 0.1);
+      renderer.setScale(next);
+      state.settings.scale = parseFloat(next.toFixed(1));
+      updateARStatus();
+    });
+  }
+
+  if (scaleUpBtn) {
+    scaleUpBtn.addEventListener('click', () => {
+      if (!arSession?.isActive()) return;
+      const renderer = arSession.getRenderer();
+      const current = renderer.getScale();
+      const next = Math.min(5.0, current + 0.1);
+      renderer.setScale(next);
+      state.settings.scale = parseFloat(next.toFixed(1));
+      updateARStatus();
+    });
+  }
+
+  if (pinBtn) {
+    pinBtn.addEventListener('click', () => {
+      if (!arSession?.isActive()) return;
+      const renderer = arSession.getRenderer();
+      renderer.setPinned(!renderer.pinned);
+      updateARStatus();
+    });
+  }
+
+  if (exitBtn) {
+    exitBtn.addEventListener('click', () => {
+      if (arSession?.isActive()) {
+        arSession.stop();
+      }
+    });
+  }
+}
+
+function updateARStatus() {
+  if (!arSession) return;
+  const renderer = arSession.getRenderer();
+  const pinEl = document.getElementById('ar-pin-state');
+  const opacityEl = document.getElementById('ar-opacity-display');
+  const scaleEl = document.getElementById('ar-scale-display');
+
+  if (pinEl) pinEl.textContent = renderer.pinned ? 'Pinned' : 'Unpinned';
+  if (opacityEl) opacityEl.textContent = `${state.settings.opacity}%`;
+  if (scaleEl) scaleEl.textContent = `${state.settings.scale.toFixed(1)}m`;
+}
+
+// Export arSession for use by ar-input.js
+export { arSession };
