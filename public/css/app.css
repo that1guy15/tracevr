@@ -817,6 +817,91 @@ html, body {
   }
 }
 
+/* ---------- Help Section ---------- */
+
+.help-section[hidden] {
+  display: none;
+}
+
+.help-content {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.help-block h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+
+.help-block p,
+.help-block li {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.help-block ol,
+.help-block ul {
+  padding-left: 20px;
+}
+
+.help-block li {
+  margin-bottom: 6px;
+}
+
+.help-block strong {
+  color: var(--text-primary);
+}
+
+.controller-diagrams {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.controller-svg {
+  max-width: 280px;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+}
+
+.help-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.help-table th,
+.help-table td {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.help-table th {
+  background: var(--bg-tertiary);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.help-table td {
+  color: var(--text-secondary);
+}
+
+/* ---------- Preview Loading State ---------- */
+
+.preview-container.loading {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 /* ---------- Scrollbar styling ---------- */
 
 ::-webkit-scrollbar {

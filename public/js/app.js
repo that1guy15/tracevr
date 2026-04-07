@@ -160,6 +160,17 @@ async function checkWebXRSupport() {
     if (arBtn) arBtn.disabled = true;
     if (notSupportedEl) notSupportedEl.hidden = false;
   }
+
+  // Quest model detection
+  const ua = navigator.userAgent || '';
+  if (ua.includes('Quest 2')) {
+    // Show Quest 2 reminder
+    const notice = document.querySelector('.quest-notice');
+    if (notice) notice.style.display = 'block';
+  } else if (ua.includes('Quest 3') || ua.includes('Quest Pro')) {
+    const notice = document.querySelector('.quest-notice');
+    if (notice) notice.style.display = 'none';
+  }
 }
 
 // ─── 3. Upload Zone ────────────────────────────────────────
@@ -501,8 +512,12 @@ function updatePreview() {
   const canvas = document.getElementById('preview-canvas');
   if (!canvas) return;
 
+  const previewContainer = document.getElementById('preview-container');
   const ctx = canvas.getContext('2d');
   const s = state.settings;
+
+  // Add loading state
+  if (previewContainer) previewContainer.classList.add('loading');
 
   // Use ImageProcessor for the full pipeline
   const dataURL = imageProcessor.getProcessedDataURL(state.sourceImage, s);
@@ -516,6 +531,9 @@ function updatePreview() {
     ctx.globalAlpha = s.opacity / 100;
     ctx.drawImage(previewImg, 0, 0);
     ctx.globalAlpha = 1.0;
+
+    // Remove loading state
+    if (previewContainer) previewContainer.classList.remove('loading');
   };
   previewImg.src = dataURL;
 

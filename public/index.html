@@ -218,6 +218,129 @@
         </div>
       </section>
 
+      <!-- ==================== SECTION — HELP ==================== -->
+      <section class="app-section help-section" id="section-help" hidden>
+        <div class="section-header">
+          <span class="section-number">?</span>
+          <h2 class="section-title">Help</h2>
+        </div>
+
+        <div class="section-body help-content">
+
+          <!-- Quick Start Guide -->
+          <div class="help-block">
+            <h3>Quick Start Guide</h3>
+            <ol>
+              <li>Run <code>bash setup.sh</code> in Terminal</li>
+              <li>Run <code>npm start</code></li>
+              <li>Open the URL on your Quest browser</li>
+              <li>Accept the certificate warning (one-time)</li>
+              <li>Upload an image and tap "Enter AR Tracing Mode"</li>
+            </ol>
+          </div>
+
+          <!-- Getting Images Onto Your Quest -->
+          <div class="help-block">
+            <h3>Getting Images Onto Your Quest</h3>
+            <ol>
+              <li><strong>Direct upload</strong> — Use the upload button in the app</li>
+              <li><strong>USB transfer</strong> — Connect Quest to Mac, copy to Downloads, upload in app</li>
+              <li><strong>Cloud storage</strong> — Open Drive/Dropbox in Quest browser, download, then upload</li>
+              <li><strong>Drop folder</strong> — Place images in the server's <code>data/images/originals/</code> folder</li>
+              <li><strong>Desktop upload</strong> — Open TraceVR on Mac browser, drag-drop images</li>
+            </ol>
+          </div>
+
+          <!-- Controller Reference -->
+          <div class="help-block">
+            <h3>Controller Reference</h3>
+            <div class="controller-diagrams">
+              <img src="/assets/controller-left.svg" alt="Left controller" class="controller-svg">
+              <img src="/assets/controller-right.svg" alt="Right controller" class="controller-svg">
+            </div>
+
+            <table class="help-table">
+              <thead>
+                <tr>
+                  <th>Controller</th>
+                  <th>Input</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Right</td>
+                  <td>Trigger</td>
+                  <td>Pin / Unpin image</td>
+                </tr>
+                <tr>
+                  <td>Right</td>
+                  <td>Grip</td>
+                  <td>Move image (when unpinned)</td>
+                </tr>
+                <tr>
+                  <td>Right</td>
+                  <td>Thumbstick Up/Down</td>
+                  <td>Scale image</td>
+                </tr>
+                <tr>
+                  <td>Right</td>
+                  <td>Thumbstick Left/Right</td>
+                  <td>Rotate image</td>
+                </tr>
+                <tr>
+                  <td>Right</td>
+                  <td>A Button</td>
+                  <td>Cycle opacity</td>
+                </tr>
+                <tr>
+                  <td>Right</td>
+                  <td>B Button</td>
+                  <td>Toggle outline mode</td>
+                </tr>
+                <tr>
+                  <td>Left</td>
+                  <td>Trigger</td>
+                  <td>Fine-movement mode (hold)</td>
+                </tr>
+                <tr>
+                  <td>Left</td>
+                  <td>X Button</td>
+                  <td>Undo last move</td>
+                </tr>
+                <tr>
+                  <td>Left</td>
+                  <td>Y Button</td>
+                  <td>Toggle settings panel</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Troubleshooting -->
+          <div class="help-block">
+            <h3>Troubleshooting</h3>
+            <ul>
+              <li><strong>AR button is greyed out</strong> — Open in Meta Quest browser with HTTPS</li>
+              <li><strong>Certificate warning</strong> — Tap Advanced &rarr; Proceed to site (one-time)</li>
+              <li><strong>Image won't load from URL</strong> — CORS restriction; download and upload instead</li>
+              <li><strong>Image drifts after pinning</strong> — Recalibrate room boundaries in Quest settings</li>
+              <li><strong>Battery draining fast</strong> — Normal for AR; use external battery pack</li>
+            </ul>
+          </div>
+
+          <!-- Quest 2 vs Quest 3 -->
+          <div class="help-block">
+            <h3>Quest 2 vs Quest 3</h3>
+            <ul>
+              <li><strong>Quest 2</strong> — Grayscale passthrough, 72fps target</li>
+              <li><strong>Quest 3/3S/Pro</strong> — Full-color passthrough, 90fps+ target</li>
+            </ul>
+          </div>
+
+        </div>
+      </section>
+
     </main>
 
     <!-- ==================== AR OVERLAY (hidden by default) ==================== -->
@@ -250,6 +373,14 @@
     </div>
 
   </div>
+
+  <script>
+  document.getElementById('help-btn').addEventListener('click', () => {
+    const help = document.getElementById('section-help');
+    help.hidden = !help.hidden;
+    if (!help.hidden) help.scrollIntoView({ behavior: 'smooth' });
+  });
+  </script>
 
   <script type="module" src="/js/app.js"></script>
 </body>
