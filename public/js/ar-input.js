@@ -13,8 +13,18 @@ const Y_OR_B = 5;
 const THUMBSTICK_X = 2;
 const THUMBSTICK_Y = 3;
 
-// Dead zone threshold
-const DEAD_ZONE = 0.15;
+// Dead zone threshold — Quest controllers have noticeable drift, 0.2 is safer
+const DEAD_ZONE = 0.20;
+
+// Play space bounds (meters) — keep image within a reasonable area
+const BOUNDS = {
+  minY: 0.0,   // Floor level — image can't go below the floor
+  maxY: 4.0,   // Ceiling
+  minXZ: -10,  // Horizontal range
+  maxXZ: 10,
+  minZ: -15,   // Depth range (negative = forward)
+  maxZ: 2,     // Behind user limit
+};
 
 // Movement speeds (units per second)
 const SPEED_NORMAL = 2.0;
@@ -42,6 +52,17 @@ function applyDeadZone(value) {
   // Scale from [DEAD_ZONE, 1] to [0, 1], preserving sign
   const sign = value > 0 ? 1 : -1;
   return sign * (abs - DEAD_ZONE) / (1 - DEAD_ZONE);
+}
+
+/**
+ * Clamp a position to stay within the play space bounds.
+ */
+function clampPosition(x, y, z) {
+  return {
+    x: Math.max(BOUNDS.minXZ, Math.min(BOUNDS.maxXZ, x)),
+    y: Math.max(BOUNDS.minY, Math.min(BOUNDS.maxY, y)),
+    z: Math.max(BOUNDS.minZ, Math.min(BOUNDS.maxZ, z)),
+  };
 }
 
 export class InputManager {
@@ -233,7 +254,8 @@ export class InputManager {
       // Y axis: up/down translation (inverted: push forward = negative axes value = move up)
       const dy = -stickY * speed * dt;
 
-      this.ar.setPosition(pos.x + dx, pos.y + dy, pos.z);
+      const clamped = clampPosition(pos.x + dx, pos.y + dy, pos.z);
+      this.ar.setPosition(clamped.x, clamped.y, clamped.z);
     } else {
       this._activeInputs.leftStick = false;
     }
@@ -308,7 +330,8 @@ export class InputManager {
       const pos = this.ar.getPosition();
       // Push forward (negative stickY) = further away (more negative Z)
       const dz = stickY * SPEED_DEPTH * dt;
-      this.ar.setPosition(pos.x, pos.y, pos.z + dz);
+      const clamped = clampPosition(pos.x, pos.y, pos.z + dz);
+      this.ar.setPosition(clamped.x, clamped.y, clamped.z);
     } else {
       this._activeInputs.rightStickY = false;
     }

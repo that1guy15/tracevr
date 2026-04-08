@@ -164,7 +164,7 @@ export class ARRenderer {
     const direction = new THREE.Vector3(0, 0, -2);
     direction.applyQuaternion(camera.quaternion);
     const pos = camera.position.clone().add(direction);
-    pos.y = camera.position.y; // Keep at eye height
+    pos.y = Math.max(0, camera.position.y); // Keep at eye height, never below floor
     this.mesh.position.copy(pos);
     this.mesh.rotation.y = 0;
   }

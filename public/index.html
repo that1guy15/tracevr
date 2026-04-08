@@ -345,11 +345,81 @@
 
     <!-- ==================== AR OVERLAY (hidden by default) ==================== -->
     <div id="ar-overlay" class="ar-overlay" hidden>
+
       <!-- Top-left Status -->
       <div id="ar-status" class="ar-status">
         <span class="ar-status-item" id="ar-pin-state">Unpinned</span>
         <span class="ar-status-item" id="ar-opacity-display">60%</span>
         <span class="ar-status-item" id="ar-scale-display">1.0m</span>
+      </div>
+
+      <!-- Left: Settings Toolbar (collapsible) -->
+      <div id="ar-toolbar" class="ar-toolbar">
+        <button id="ar-toolbar-toggle" class="ar-toolbar__toggle" type="button" aria-label="Toggle settings">Settings</button>
+        <div id="ar-toolbar-body" class="ar-toolbar__body">
+          <div class="ar-toolbar__row">
+            <label class="ar-toolbar__label">Opacity</label>
+            <input type="range" id="ar-opacity-slider" class="ar-toolbar__slider" min="5" max="100" value="60">
+            <span class="ar-toolbar__value" id="ar-opacity-val">60%</span>
+          </div>
+          <div class="ar-toolbar__row">
+            <label class="ar-toolbar__label">Scale</label>
+            <input type="range" id="ar-scale-slider" class="ar-toolbar__slider" min="1" max="50" value="10">
+            <span class="ar-toolbar__value" id="ar-scale-val">1.0m</span>
+          </div>
+          <div class="ar-toolbar__row">
+            <label class="ar-toolbar__label">Brightness</label>
+            <input type="range" id="ar-brightness-slider" class="ar-toolbar__slider" min="-100" max="100" value="0">
+            <span class="ar-toolbar__value" id="ar-brightness-val">0</span>
+          </div>
+          <div class="ar-toolbar__row">
+            <label class="ar-toolbar__label">Contrast</label>
+            <input type="range" id="ar-contrast-slider" class="ar-toolbar__slider" min="-100" max="100" value="0">
+            <span class="ar-toolbar__value" id="ar-contrast-val">0</span>
+          </div>
+          <div class="ar-toolbar__row">
+            <label class="ar-toolbar__label">Invert</label>
+            <label class="toggle-switch toggle-switch--sm">
+              <input type="checkbox" id="ar-invert-toggle">
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+          <div class="ar-toolbar__row">
+            <label class="ar-toolbar__label">Outline</label>
+            <label class="toggle-switch toggle-switch--sm">
+              <input type="checkbox" id="ar-outline-toggle">
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+          <div class="ar-toolbar__row" id="ar-edge-row" hidden>
+            <label class="ar-toolbar__label">Edge</label>
+            <input type="range" id="ar-edge-slider" class="ar-toolbar__slider" min="1" max="100" value="30">
+            <span class="ar-toolbar__value" id="ar-edge-val">30</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Controller Reference (collapsible) -->
+      <div id="ar-controls-ref" class="ar-controls-ref">
+        <button id="ar-controls-ref-toggle" class="ar-controls-ref__toggle" type="button" aria-label="Toggle controls">Controls</button>
+        <div id="ar-controls-ref-body" class="ar-controls-ref__body">
+          <div class="ar-controls-ref__column">
+            <strong>Left</strong>
+            <div>Stick: Move</div>
+            <div>Trigger+Stick: Fine</div>
+            <div>Grip: Reset pos</div>
+            <div>X: Outline</div>
+            <div>Y: Opacity cycle</div>
+          </div>
+          <div class="ar-controls-ref__column">
+            <strong>Right</strong>
+            <div>Stick X: Rotate</div>
+            <div>Stick Y: Depth</div>
+            <div>Trigger: Pin/Unpin</div>
+            <div>Grip+Stick: Scale</div>
+            <div>A: Undo | B: Menu</div>
+          </div>
+        </div>
       </div>
 
       <!-- Bottom Control Bar -->
