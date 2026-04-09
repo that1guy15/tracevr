@@ -40,14 +40,22 @@ export class ARSession {
    * @param {object} settings — { opacity, scale }
    * @returns {Promise<void>}
    */
-  async start(imageDataURL, settings) {
+  async start(imageDataURL, settings, overlayElement) {
     if (this._active) return;
 
-    // Request the XR session — must be in sync click handler context
-    this.xrSession = await navigator.xr.requestSession('immersive-ar', {
+    // Build session options with DOM overlay for in-VR HTML UI
+    const sessionInit = {
       requiredFeatures: ['local-floor'],
-      optionalFeatures: ['hand-tracking']
-    });
+      optionalFeatures: ['hand-tracking', 'dom-overlay'],
+    };
+
+    // DOM overlay makes HTML visible and interactive inside immersive-ar
+    if (overlayElement) {
+      sessionInit.domOverlay = { root: overlayElement };
+    }
+
+    // Request the XR session — must be in sync click handler context
+    this.xrSession = await navigator.xr.requestSession('immersive-ar', sessionInit);
 
     this._active = true;
 

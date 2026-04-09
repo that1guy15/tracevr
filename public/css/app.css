@@ -827,7 +827,9 @@ html, body {
 }
 
 .ar-toolbar__body {
-  width: 240px;
+  width: 260px;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
   background: rgba(10, 10, 15, 0.9);
   border: 1px solid var(--border);
   border-top: none;
@@ -841,6 +843,100 @@ html, body {
 
 .ar-toolbar__body[hidden] {
   display: none;
+}
+
+.ar-toolbar__section-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+
+.ar-toolbar__divider {
+  height: 1px;
+  background: var(--border);
+  margin: 6px 0;
+}
+
+.ar-vr-library {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  max-height: 120px;
+  overflow-y: auto;
+  margin-bottom: 6px;
+}
+
+.ar-vr-library__thumb {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 3px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+.ar-vr-library__thumb:hover {
+  border-color: var(--accent-secondary);
+}
+
+.ar-vr-library__thumb.selected {
+  border-color: var(--accent);
+}
+
+.ar-vr-library__empty {
+  grid-column: 1 / -1;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  text-align: center;
+  padding: 8px 0;
+}
+
+.ar-toolbar__row--actions,
+.ar-toolbar__row--url {
+  display: flex;
+  gap: 4px;
+}
+
+.ar-toolbar__btn {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--accent);
+  background: rgba(0, 229, 160, 0.1);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.ar-toolbar__btn:hover {
+  background: rgba(0, 229, 160, 0.2);
+}
+
+.ar-toolbar__url-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 0.72rem;
+  font-family: inherit;
+  color: var(--text-primary);
+  background: rgba(20, 20, 31, 0.9);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  pointer-events: auto;
+}
+
+.ar-toolbar__url-input:focus {
+  border-color: var(--accent);
+  outline: none;
 }
 
 .ar-toolbar__row {

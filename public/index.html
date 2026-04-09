@@ -353,10 +353,23 @@
         <span class="ar-status-item" id="ar-scale-display">1.0m</span>
       </div>
 
-      <!-- Left: Settings Toolbar (collapsible) -->
+      <!-- Left: Image Library + Settings Toolbar (collapsible) -->
       <div id="ar-toolbar" class="ar-toolbar">
         <button id="ar-toolbar-toggle" class="ar-toolbar__toggle" type="button" aria-label="Toggle settings">Settings</button>
         <div id="ar-toolbar-body" class="ar-toolbar__body">
+          <!-- In-VR Image Library -->
+          <div class="ar-toolbar__section-label">Images</div>
+          <div id="ar-vr-library" class="ar-vr-library"></div>
+          <div class="ar-toolbar__row ar-toolbar__row--actions">
+            <button id="ar-vr-upload-btn" class="ar-toolbar__btn" type="button">Upload</button>
+            <input type="file" id="ar-vr-file-input" accept="image/*" hidden>
+          </div>
+          <div class="ar-toolbar__row ar-toolbar__row--url">
+            <input type="url" id="ar-vr-url-input" class="ar-toolbar__url-input" placeholder="Image URL...">
+            <button id="ar-vr-url-btn" class="ar-toolbar__btn" type="button">Load</button>
+          </div>
+          <div class="ar-toolbar__divider"></div>
+          <!-- Adjustment Controls -->
           <div class="ar-toolbar__row">
             <label class="ar-toolbar__label">Opacity</label>
             <input type="range" id="ar-opacity-slider" class="ar-toolbar__slider" min="5" max="100" value="60">
@@ -404,9 +417,12 @@
         <button id="ar-controls-ref-toggle" class="ar-controls-ref__toggle" type="button" aria-label="Toggle controls">Controls</button>
         <div id="ar-controls-ref-body" class="ar-controls-ref__body">
           <div class="ar-controls-ref__column">
+            <strong>Either Hand</strong>
+            <div>Trigger: Grab &amp; drag</div>
+          </div>
+          <div class="ar-controls-ref__column">
             <strong>Left</strong>
-            <div>Stick: Move</div>
-            <div>Trigger+Stick: Fine</div>
+            <div>Stick: Fine move</div>
             <div>Grip: Reset pos</div>
             <div>X: Outline</div>
             <div>Y: Opacity cycle</div>
@@ -415,8 +431,7 @@
             <strong>Right</strong>
             <div>Stick X: Rotate</div>
             <div>Stick Y: Depth</div>
-            <div>Trigger: Pin/Unpin</div>
-            <div>Grip+Stick: Scale</div>
+            <div>Grip: Pin/Unpin</div>
             <div>A: Undo | B: Menu</div>
           </div>
         </div>

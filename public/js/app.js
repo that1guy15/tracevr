@@ -446,8 +446,9 @@ function wireActionButtons() {
           showToast('AR session ended', 'info');
         };
 
-        // Start the AR session (must be synchronous with click)
-        await arSession.start(dataURL, state.settings);
+        // Start the AR session with DOM overlay for in-VR HTML controls
+        const overlayEl = document.getElementById('ar-overlay');
+        await arSession.start(dataURL, state.settings, overlayEl);
 
         // Set up InputManager
         const renderer = arSession.getRenderer();
@@ -496,6 +497,7 @@ function wireActionButtons() {
         arUI.updateScale(state.settings.scale);
         arUI.updatePinState(false);
         syncARToolbar();
+        loadVRLibrary();
       } catch (err) {
         console.error('AR session error:', err);
         showToast('Failed to start AR session: ' + err.message, 'error');
@@ -791,6 +793,126 @@ function updateARStatus() {
   if (opacityEl) opacityEl.textContent = `${state.settings.opacity}%`;
   if (scaleEl) scaleEl.textContent = `${state.settings.scale.toFixed(1)}m`;
 }
+
+// ─── 12. In-VR File Management ────────────────────────────
+
+/**
+ * Load the image library thumbnails into the VR overlay panel.
+ */
+async function loadVRLibrary() {
+  const container = document.getElementById('ar-vr-library');
+  if (!container) return;
+
+  try {
+    const res = await fetch('/api/images');
+    if (!res.ok) return;
+    const images = await res.json();
+
+    container.innerHTML = '';
+    if (images.length === 0) {
+      container.innerHTML = '<span class="ar-vr-library__empty">No images</span>';
+      return;
+    }
+
+    for (const img of images) {
+      const thumb = document.createElement('img');
+      thumb.className = 'ar-vr-library__thumb';
+      thumb.src = img.thumbnailUrl;
+      thumb.alt = img.originalName;
+      thumb.title = img.originalName;
+      if (state.selectedImage?.id === img.id) {
+        thumb.classList.add('selected');
+      }
+      thumb.addEventListener('click', () => selectVRImage(img, container));
+      container.appendChild(thumb);
+    }
+  } catch (err) {
+    console.error('loadVRLibrary:', err);
+  }
+}
+
+/**
+ * Select an image from the VR library and load it into the AR scene.
+ */
+async function selectVRImage(imageData, container) {
+  // Update selection highlight
+  container.querySelectorAll('.ar-vr-library__thumb').forEach(t => t.classList.remove('selected'));
+  const clicked = container.querySelector(`[src="${imageData.thumbnailUrl}"]`);
+  if (clicked) clicked.classList.add('selected');
+
+  try {
+    const img = await loadImage(imageData.fullUrl);
+    state.selectedImage = imageData;
+    state.sourceImage = img;
+
+    // Reprocess and load into AR scene
+    if (arSession?.isActive()) {
+      const dataURL = imageProcessor.getProcessedDataURL(img, state.settings);
+      arSession.getRenderer().loadImage(dataURL, state.settings.scale);
+      arSession.getRenderer().setOpacity(state.settings.opacity / 100);
+      showToast(`Loaded: ${imageData.originalName}`, 'success');
+    }
+  } catch (err) {
+    showToast('Failed to load image', 'error');
+  }
+}
+
+/**
+ * Wire up VR upload and URL buttons.
+ */
+function wireVRFileManagement() {
+  const uploadBtn = document.getElementById('ar-vr-upload-btn');
+  const fileInput = document.getElementById('ar-vr-file-input');
+  const urlInput = document.getElementById('ar-vr-url-input');
+  const urlBtn = document.getElementById('ar-vr-url-btn');
+
+  if (uploadBtn && fileInput) {
+    uploadBtn.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      try {
+        const formData = new FormData();
+        formData.append('image', file);
+        const res = await fetch('/api/images/upload', { method: 'POST', body: formData });
+        if (!res.ok) throw new Error('Upload failed');
+        const imageData = await res.json();
+        showToast(`Uploaded: ${imageData.originalName}`, 'success');
+        await loadVRLibrary();
+        // Auto-select the uploaded image
+        const container = document.getElementById('ar-vr-library');
+        if (container) selectVRImage(imageData, container);
+      } catch (err) {
+        showToast('Upload failed: ' + err.message, 'error');
+      }
+      fileInput.value = '';
+    });
+  }
+
+  if (urlBtn && urlInput) {
+    urlBtn.addEventListener('click', async () => {
+      const url = urlInput.value.trim();
+      if (!url) return;
+      try {
+        const img = await loadImage(url);
+        state.selectedImage = { id: null, originalName: url.split('/').pop(), width: img.naturalWidth, height: img.naturalHeight, fullUrl: url };
+        state.sourceImage = img;
+        if (arSession?.isActive()) {
+          const dataURL = imageProcessor.getProcessedDataURL(img, state.settings);
+          arSession.getRenderer().loadImage(dataURL, state.settings.scale);
+          arSession.getRenderer().setOpacity(state.settings.opacity / 100);
+          showToast('Image loaded from URL', 'success');
+        }
+        urlInput.value = '';
+      } catch {
+        showToast("Can't load URL (CORS). Download and upload instead.", 'error');
+      }
+    });
+  }
+}
+
+// Wire VR file management on DOMContentLoaded
+document.addEventListener('DOMContentLoaded', wireVRFileManagement);
 
 // Export arSession for use by ar-input.js
 export { arSession };
