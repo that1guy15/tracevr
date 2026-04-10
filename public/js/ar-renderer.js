@@ -306,6 +306,28 @@ export class ARRenderer {
   }
 
   /**
+   * Highlight a specific corner handle (yellow), unhighlight others (green).
+   * Pass null to unhighlight all.
+   * @param {string|null} cornerName
+   */
+  highlightHandle(cornerName) {
+    for (const handle of this.handles) {
+      if (handle.userData.corner === cornerName) {
+        handle.material = handle.material.clone();
+        handle.material.color.set(0xFFD700); // Yellow = selected
+        handle.material.opacity = 1.0;
+        // Make selected handle bigger
+        handle.scale.set(1.5, 1.5, 1.5);
+      } else {
+        handle.material = handle.material.clone();
+        handle.material.color.set(0x00E5A0); // Green = default
+        handle.material.opacity = 0.8;
+        handle.scale.set(1, 1, 1);
+      }
+    }
+  }
+
+  /**
    * Resize the image by dragging a corner handle.
    * The opposite corner stays anchored; aspect ratio is maintained.
    * @param {string} cornerName — 'tl', 'tr', 'bl', 'br'

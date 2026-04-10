@@ -500,6 +500,14 @@ function wireActionButtons() {
           if (statusEl) statusEl.hidden = true;
           showToast('Image placed', 'success');
         };
+        inputManager.onCornerSelected = (cornerName) => {
+          if (cornerName) {
+            showToast(`Corner selected — now click where to place it`, 'info');
+          }
+        };
+        inputManager.onCornerPlaced = () => {
+          showToast('Corner placed', 'success');
+        };
 
         // Wire frame callback for controller input
         let lastTimestamp = 0;
