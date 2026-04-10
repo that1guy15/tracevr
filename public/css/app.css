@@ -738,7 +738,15 @@ html, body {
 }
 
 .ar-overlay[hidden] {
-  display: none;
+  display: none !important;
+}
+
+/* When XR DOM overlay is active, the browser composites this element
+   over the WebGL scene. Must be full-screen, transparent bg, high z-index. */
+:root[data-xr-overlay] .ar-overlay,
+.ar-overlay:not([hidden]) {
+  display: flex;
+  background: transparent;
 }
 
 .ar-status {
@@ -784,6 +792,17 @@ html, body {
   background: rgba(10, 10, 15, 0.9);
 }
 
+.ar-control-btn-place {
+  color: var(--accent-secondary);
+  border-color: var(--accent-secondary);
+}
+
+.ar-control-btn-place:hover,
+.ar-control-btn-place:focus-visible {
+  background: rgba(0, 184, 212, 0.15);
+  border-color: var(--accent-secondary);
+}
+
 .ar-control-btn-exit {
   color: var(--danger);
   border-color: var(--danger);
@@ -793,6 +812,31 @@ html, body {
 .ar-control-btn-exit:focus-visible {
   background: rgba(255, 71, 87, 0.15);
   border-color: var(--danger);
+}
+
+/* ---------- AR Placement Status ---------- */
+
+.ar-placement-status {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(10, 10, 15, 0.85);
+  border: 2px solid var(--accent-secondary);
+  border-radius: var(--radius);
+  padding: 16px 28px;
+  z-index: 1040;
+  pointer-events: none;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--accent-secondary);
+  text-align: center;
+  letter-spacing: 0.03em;
+}
+
+.ar-placement-status[hidden] {
+  display: none;
 }
 
 /* ---------- AR Toolbar (In-VR Settings) ---------- */

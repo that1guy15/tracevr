@@ -442,12 +442,18 @@ function wireActionButtons() {
         arSession.onSessionEnd = () => {
           // Return to setup UI, preserve settings
           arUI.hide();
+          const ov = document.getElementById('ar-overlay');
+          if (ov) ov.hidden = true;
           inputManager = null;
           showToast('AR session ended', 'info');
         };
 
-        // Start the AR session with DOM overlay for in-VR HTML controls
+        // CRITICAL: Unhide the overlay BEFORE requestSession.
+        // The browser ignores hidden elements as DOM overlay roots.
         const overlayEl = document.getElementById('ar-overlay');
+        if (overlayEl) overlayEl.hidden = false;
+
+        // Start the AR session with DOM overlay for in-VR HTML controls
         await arSession.start(dataURL, state.settings, overlayEl);
 
         // Set up InputManager
@@ -476,6 +482,15 @@ function wireActionButtons() {
         inputManager.onUndo = () => {
           showToast('Undo', 'info');
         };
+        inputManager.onPlacementStep = (step) => {
+          const statusEl = document.getElementById('ar-placement-text');
+          if (statusEl) statusEl.textContent = 'Now point at opposite corner, pull trigger';
+        };
+        inputManager.onPlacementComplete = () => {
+          const statusEl = document.getElementById('ar-placement-status');
+          if (statusEl) statusEl.hidden = true;
+          showToast('Image placed', 'success');
+        };
 
         // Wire frame callback for controller input
         let lastTimestamp = 0;
@@ -501,6 +516,9 @@ function wireActionButtons() {
       } catch (err) {
         console.error('AR session error:', err);
         showToast('Failed to start AR session: ' + err.message, 'error');
+        // Re-hide overlay on failure
+        const ov = document.getElementById('ar-overlay');
+        if (ov) ov.hidden = true;
       }
     });
   }
@@ -575,6 +593,20 @@ function wireAROverlayButtons() {
   const scaleUpBtn = document.getElementById('ar-scale-up-btn');
   const pinBtn = document.getElementById('ar-pin-btn');
   const exitBtn = document.getElementById('ar-exit-btn');
+  const placeBtn = document.getElementById('ar-place-btn');
+
+  // Place button — enters two-point placement mode
+  if (placeBtn) {
+    placeBtn.addEventListener('click', () => {
+      if (!arSession?.isActive() || !inputManager) return;
+      inputManager.startPlacementMode();
+      const statusEl = document.getElementById('ar-placement-status');
+      const textEl = document.getElementById('ar-placement-text');
+      if (textEl) textEl.textContent = 'Point at wall corner 1, pull trigger';
+      if (statusEl) statusEl.hidden = false;
+      showToast('Placement mode: point and pull trigger for 2 corners', 'info');
+    });
+  }
 
   if (opacityBtn) {
     opacityBtn.addEventListener('click', () => {

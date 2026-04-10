@@ -10,6 +10,7 @@ export class ARRenderer {
     this.imageWidth = 1.0;
     this.imageHeight = 1.0;
     this.pinned = false;
+    this.handles = [];
   }
 
   /**
@@ -19,6 +20,8 @@ export class ARRenderer {
    */
   init(session) {
     this.scene = new THREE.Scene();
+    // Ambient light needed for MeshStandardMaterial corner handles
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.5));
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.01, 100);
 
     this.renderer = new THREE.WebGLRenderer({
@@ -49,6 +52,9 @@ export class ARRenderer {
       this.mesh = null;
     }
 
+    // Remove previous handles
+    this._disposeHandles();
+
     const texture = new THREE.TextureLoader().load(dataURL);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.minFilter = THREE.LinearFilter;
@@ -76,6 +82,11 @@ export class ARRenderer {
       this.mesh = new THREE.Mesh(geometry, material);
       this.mesh.position.set(0, 1.5, -2); // Eye height, 2m forward
       this.scene.add(this.mesh);
+
+      // Create corner handle meshes
+      this._createHandles();
+      this.updateHandlePositions();
+      this.setHandlesVisible(!this.pinned);
     };
     img.src = dataURL;
   }
@@ -96,6 +107,7 @@ export class ARRenderer {
   setPosition(x, y, z) {
     if (this.mesh) {
       this.mesh.position.set(x, y, z);
+      this.updateHandlePositions();
     }
   }
 
@@ -116,6 +128,7 @@ export class ARRenderer {
   setRotation(yaw) {
     if (this.mesh) {
       this.mesh.rotation.y = yaw;
+      this.updateHandlePositions();
     }
   }
 
@@ -137,6 +150,7 @@ export class ARRenderer {
     const scaleX = meters / this.imageWidth;
     const scaleY = (meters / aspect) / this.imageHeight;
     this.mesh.scale.set(scaleX, scaleY, 1);
+    this.updateHandlePositions();
   }
 
   /**
@@ -152,6 +166,7 @@ export class ARRenderer {
    */
   setPinned(pinned) {
     this.pinned = pinned;
+    this.setHandlesVisible(!pinned);
   }
 
   /**
@@ -167,6 +182,7 @@ export class ARRenderer {
     pos.y = Math.max(0, camera.position.y); // Keep at eye height, never below floor
     this.mesh.position.copy(pos);
     this.mesh.rotation.y = 0;
+    this.updateHandlePositions();
   }
 
   /**
@@ -183,6 +199,7 @@ export class ARRenderer {
    * Clean up resources.
    */
   dispose() {
+    this._disposeHandles();
     if (this.mesh) {
       this.scene.remove(this.mesh);
       this.mesh.geometry.dispose();
@@ -196,5 +213,218 @@ export class ARRenderer {
     }
     this.scene = null;
     this.camera = null;
+  }
+
+  // ── Corner Handle Methods ──────────────────────────────────────────
+
+  /**
+   * Create 4 corner handle sphere meshes and add them to the scene.
+   * @private
+   */
+  _createHandles() {
+    const cornerNames = ['tl', 'tr', 'bl', 'br'];
+    const handleGeo = new THREE.SphereGeometry(0.03, 8, 8);
+    // MeshStandardMaterial supports emissive glow for visibility in AR
+    const handleMat = new THREE.MeshStandardMaterial({
+      color: 0x00E5A0,
+      emissive: 0x00E5A0,
+      emissiveIntensity: 1.0,
+      depthWrite: false,
+    });
+
+    this.handles = [];
+    for (const name of cornerNames) {
+      const handle = new THREE.Mesh(handleGeo, handleMat);
+      handle.userData.corner = name;
+      this.scene.add(handle);
+      this.handles.push(handle);
+    }
+  }
+
+  /**
+   * Dispose of all corner handle meshes.
+   * @private
+   */
+  _disposeHandles() {
+    for (const handle of this.handles) {
+      if (this.scene) this.scene.remove(handle);
+      handle.geometry.dispose();
+      handle.material.dispose();
+    }
+    this.handles = [];
+  }
+
+  /**
+   * Recalculate handle positions based on current mesh transform and image dimensions.
+   */
+  updateHandlePositions() {
+    if (!this.mesh || this.handles.length !== 4) return;
+
+    const halfW = (this.imageWidth * this.mesh.scale.x) / 2;
+    const halfH = (this.imageHeight * this.mesh.scale.y) / 2;
+
+    const localCorners = {
+      tl: new THREE.Vector3(-halfW, +halfH, 0),
+      tr: new THREE.Vector3(+halfW, +halfH, 0),
+      bl: new THREE.Vector3(-halfW, -halfH, 0),
+      br: new THREE.Vector3(+halfW, -halfH, 0),
+    };
+
+    // Ensure mesh world matrix is up to date
+    this.mesh.updateMatrixWorld(true);
+
+    for (const handle of this.handles) {
+      const corner = localCorners[handle.userData.corner];
+      if (!corner) continue;
+      const worldPos = corner.clone().applyMatrix4(this.mesh.matrixWorld);
+      handle.position.copy(worldPos);
+    }
+  }
+
+  /**
+   * Show or hide all 4 corner handles.
+   * @param {boolean} visible
+   */
+  setHandlesVisible(visible) {
+    for (const handle of this.handles) {
+      handle.visible = visible;
+    }
+  }
+
+  /**
+   * Resize the image by dragging a corner handle.
+   * The opposite corner stays anchored; aspect ratio is maintained.
+   * @param {string} cornerName — 'tl', 'tr', 'bl', 'br'
+   * @param {THREE.Vector3} newWorldPosition — where the user dragged the corner to
+   */
+  resizeFromCorner(cornerName, newWorldPosition) {
+    if (!this.mesh || this.handles.length !== 4) return;
+
+    const oppositeMap = { tl: 'br', tr: 'bl', bl: 'tr', br: 'tl' };
+    const oppName = oppositeMap[cornerName];
+    if (!oppName) return;
+
+    // Find the opposite handle's current world position
+    const oppHandle = this.handles.find(h => h.userData.corner === oppName);
+    if (!oppHandle) return;
+    const anchoredPos = oppHandle.position.clone();
+
+    // Calculate new center
+    const newCenter = new THREE.Vector3().addVectors(anchoredPos, newWorldPosition).multiplyScalar(0.5);
+
+    // Calculate new dimensions
+    const newWidth = Math.abs(newWorldPosition.x - anchoredPos.x);
+    const newHeight = Math.abs(newWorldPosition.y - anchoredPos.y);
+
+    // Maintain aspect ratio using whichever dimension gives a larger scale
+    const scaleFromW = newWidth / this.imageWidth;
+    const scaleFromH = newHeight / this.imageHeight;
+    const scaleFactor = Math.max(scaleFromW, scaleFromH);
+
+    if (scaleFactor <= 0) return; // Prevent zero/negative scale
+
+    this.mesh.scale.set(scaleFactor, scaleFactor, 1);
+    this.mesh.position.set(
+      newCenter.x,
+      newCenter.y,
+      (anchoredPos.z + newWorldPosition.z) / 2
+    );
+
+    this.updateHandlePositions();
+  }
+
+  /**
+   * Find the closest handle within maxDistance of a ray.
+   * @param {THREE.Vector3} rayOrigin
+   * @param {THREE.Vector3} rayDirection — must be normalized
+   * @param {number} maxDistance — maximum distance from ray to handle center (default 0.15m)
+   * @returns {THREE.Mesh|null} the closest handle mesh, or null
+   */
+  getClosestHandle(rayOrigin, rayDirection, maxDistance = 0.15) {
+    if (this.handles.length === 0) return null;
+
+    let closest = null;
+    let closestDist = Infinity;
+
+    const dir = rayDirection.clone().normalize();
+
+    for (const handle of this.handles) {
+      if (!handle.visible) continue;
+
+      // Vector from ray origin to handle position
+      const toHandle = handle.position.clone().sub(rayOrigin);
+
+      // Project onto ray direction
+      const t = toHandle.dot(dir);
+      if (t < 0) continue; // Handle is behind the ray origin
+
+      // Closest point on ray to handle
+      const closestPoint = rayOrigin.clone().add(dir.clone().multiplyScalar(t));
+      const dist = closestPoint.distanceTo(handle.position);
+
+      if (dist < maxDistance && dist < closestDist) {
+        closestDist = dist;
+        closest = handle;
+      }
+    }
+
+    return closest;
+  }
+
+  /**
+   * Place the image so it fills the rectangle defined by two world points.
+   * Automatically determines top-left and bottom-right based on Y values.
+   * @param {THREE.Vector3} point1 — first corner point
+   * @param {THREE.Vector3} point2 — second corner point
+   */
+  placeFromTwoPoints(point1, point2) {
+    if (!this.mesh) return;
+
+    // Determine top-left and bottom-right based on Y values
+    // Higher Y = top, lower Y = bottom
+    let topLeft, bottomRight;
+    if (point1.y >= point2.y) {
+      topLeft = new THREE.Vector3(
+        Math.min(point1.x, point2.x),
+        point1.y,
+        (point1.z + point2.z) / 2
+      );
+      bottomRight = new THREE.Vector3(
+        Math.max(point1.x, point2.x),
+        point2.y,
+        (point1.z + point2.z) / 2
+      );
+    } else {
+      topLeft = new THREE.Vector3(
+        Math.min(point1.x, point2.x),
+        point2.y,
+        (point1.z + point2.z) / 2
+      );
+      bottomRight = new THREE.Vector3(
+        Math.max(point1.x, point2.x),
+        point1.y,
+        (point1.z + point2.z) / 2
+      );
+    }
+
+    // Calculate center
+    const center = new THREE.Vector3().addVectors(topLeft, bottomRight).multiplyScalar(0.5);
+
+    // Calculate dimensions
+    const spanWidth = Math.abs(bottomRight.x - topLeft.x);
+    const spanHeight = Math.abs(topLeft.y - bottomRight.y);
+
+    // Calculate scale to fit, maintaining aspect ratio
+    const scaleFromW = spanWidth / this.imageWidth;
+    const scaleFromH = spanHeight / this.imageHeight;
+    const scaleFactor = Math.max(scaleFromW, scaleFromH);
+
+    if (scaleFactor <= 0) return;
+
+    this.mesh.scale.set(scaleFactor, scaleFactor, 1);
+    this.mesh.position.copy(center);
+    this.mesh.rotation.y = 0; // Reset rotation for two-point placement
+
+    this.updateHandlePositions();
   }
 }

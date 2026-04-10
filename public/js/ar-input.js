@@ -70,6 +70,13 @@ export class InputManager {
     this._grabHand = null;          // Which hand started the grab
     this._grabOffset = new THREE.Vector3(); // Offset from controller to image at grab start
     this._grabStartPos = null;      // Controller position when grab started
+    this._dragCorner = null;        // Which corner is being dragged, or null
+
+    // ─── Two-point placement state ──────────
+    this._placementMode = false;
+    this._placementPoint1 = null;   // THREE.Vector3 or null
+    this.onPlacementComplete = null; // callback
+    this.onPlacementStep = null;    // callback(stepNumber)
 
     // Event callbacks
     this.onPin = null;
@@ -119,6 +126,40 @@ export class InputManager {
     return new THREE.Vector3(p.x, p.y, p.z);
   }
 
+  /**
+   * Get controller ray (origin + direction) from the target ray space.
+   * Returns { origin: THREE.Vector3, direction: THREE.Vector3 } or null.
+   */
+  _getControllerRay(source, frame, refSpace) {
+    if (!source.targetRaySpace) return null;
+    const pose = frame.getPose(source.targetRaySpace, refSpace);
+    if (!pose) return null;
+    const p = pose.transform.position;
+    const q = pose.transform.orientation;
+    const origin = new THREE.Vector3(p.x, p.y, p.z);
+    const quat = new THREE.Quaternion(q.x, q.y, q.z, q.w);
+    const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(quat);
+    return { origin, direction };
+  }
+
+  /**
+   * Enter two-point placement mode.
+   * First trigger press sets point 1, second trigger press sets point 2 and places.
+   */
+  startPlacementMode() {
+    this._placementMode = true;
+    this._placementPoint1 = null;
+    if (this.ar.setHandlesVisible) this.ar.setHandlesVisible(false);
+  }
+
+  /**
+   * Cancel placement mode without placing.
+   */
+  cancelPlacementMode() {
+    this._placementMode = false;
+    this._placementPoint1 = null;
+  }
+
   update(session, frame, refSpace, deltaTime) {
     if (!this.ar.mesh) return;
     const dt = Math.min(deltaTime, 0.1);
@@ -144,8 +185,29 @@ export class InputManager {
       const xOrAPressed = buttons[X_OR_A]?.pressed || false;
       const yOrBPressed = buttons[Y_OR_B]?.pressed || false;
 
-      // ─── GRAB-TO-MOVE (either controller trigger) ───
-      if (!this.ar.pinned) {
+      // ─── TWO-POINT PLACEMENT MODE ───
+      if (this._placementMode) {
+        if (this._justPressed(hand, TRIGGER, triggerPressed)) {
+          const controllerPos = this._getControllerPosition(source, frame, refSpace);
+          if (controllerPos) {
+            if (!this._placementPoint1) {
+              this._placementPoint1 = controllerPos.clone();
+              if (this.onPlacementStep) this.onPlacementStep(1);
+            } else {
+              if (this.ar.placeFromTwoPoints) {
+                this.ar.placeFromTwoPoints(this._placementPoint1, controllerPos);
+              }
+              this._placementMode = false;
+              this._placementPoint1 = null;
+              if (this.ar.setHandlesVisible) this.ar.setHandlesVisible(true);
+              if (this.onPlacementComplete) this.onPlacementComplete();
+            }
+          }
+        }
+      }
+
+      // ─── GRAB-TO-MOVE / CORNER DRAG (either controller trigger) ───
+      if (!this.ar.pinned && !this._placementMode) {
         this._handleGrab(hand, triggerPressed, source, frame, refSpace);
       }
 
@@ -169,8 +231,8 @@ export class InputManager {
   }
 
   /**
-   * Handle grab-to-move: hold trigger on either controller to grab the image
-   * and move it by moving your hand in 3D space.
+   * Handle grab-to-move or corner-drag: hold trigger on either controller to
+   * grab the image center (move) or a corner handle (resize).
    */
   _handleGrab(hand, triggerPressed, source, frame, refSpace) {
     const controllerPos = this._getControllerPosition(source, frame, refSpace);
@@ -178,8 +240,24 @@ export class InputManager {
 
     // Start grab
     if (this._justPressed(hand, TRIGGER, triggerPressed) && !this._grabbing) {
+      // Check for corner handle hit first
+      const ray = this._getControllerRay(source, frame, refSpace);
+      if (ray && this.ar.getClosestHandle) {
+        const handle = this.ar.getClosestHandle(ray.origin, ray.direction);
+        if (handle) {
+          // Corner drag mode
+          this._grabbing = true;
+          this._grabHand = hand;
+          this._dragCorner = handle.userData.corner;
+          this._pushUndo();
+          return;
+        }
+      }
+
+      // Center drag mode (existing behavior)
       this._grabbing = true;
       this._grabHand = hand;
+      this._dragCorner = null;
       this._pushUndo();
 
       // Calculate offset: image position - controller position
@@ -192,20 +270,32 @@ export class InputManager {
       this._grabStartPos = controllerPos.clone();
     }
 
-    // Continue grab — move image to follow controller
+    // Continue grab
     if (this._grabbing && this._grabHand === hand && triggerPressed) {
-      const newPos = clampPosition(
-        controllerPos.x + this._grabOffset.x,
-        controllerPos.y + this._grabOffset.y,
-        controllerPos.z + this._grabOffset.z
-      );
-      this.ar.setPosition(newPos.x, newPos.y, newPos.z);
+      if (this._dragCorner) {
+        // Corner drag mode — resize from corner
+        if (this.ar.resizeFromCorner) {
+          this.ar.resizeFromCorner(this._dragCorner, controllerPos);
+        }
+      } else {
+        // Center drag mode — move image to follow controller
+        const newPos = clampPosition(
+          controllerPos.x + this._grabOffset.x,
+          controllerPos.y + this._grabOffset.y,
+          controllerPos.z + this._grabOffset.z
+        );
+        this.ar.setPosition(newPos.x, newPos.y, newPos.z);
+      }
     }
 
     // End grab
     if (this._grabbing && this._grabHand === hand && this._justReleased(hand, TRIGGER, triggerPressed)) {
+      if (this._dragCorner && this.ar.updateHandlePositions) {
+        this.ar.updateHandlePositions();
+      }
       this._grabbing = false;
       this._grabHand = null;
+      this._dragCorner = null;
     }
   }
 
@@ -279,6 +369,9 @@ export class InputManager {
     if (this._justPressed('right', GRIP, gripPressed) && !this._grabbing) {
       const newPinned = !this.ar.pinned;
       this.ar.setPinned(newPinned);
+      if (this.ar.setHandlesVisible) {
+        this.ar.setHandlesVisible(!newPinned);
+      }
       if (this.onPin) this.onPin(newPinned);
     }
 

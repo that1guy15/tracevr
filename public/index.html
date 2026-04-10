@@ -437,16 +437,18 @@
         </div>
       </div>
 
+      <!-- Placement mode status (hidden by default) -->
+      <div id="ar-placement-status" class="ar-placement-status" hidden>
+        <span id="ar-placement-text">Point at wall corner 1, pull trigger</span>
+      </div>
+
       <!-- Bottom Control Bar -->
       <div id="ar-controls" class="ar-controls">
+        <button id="ar-place-btn" class="btn ar-control-btn ar-control-btn-place" type="button" aria-label="Two-point placement">
+          Place
+        </button>
         <button id="ar-opacity-btn" class="btn ar-control-btn" type="button" aria-label="Cycle opacity">
           Opacity
-        </button>
-        <button id="ar-scale-down-btn" class="btn ar-control-btn" type="button" aria-label="Decrease scale">
-          Scale &minus;
-        </button>
-        <button id="ar-scale-up-btn" class="btn ar-control-btn" type="button" aria-label="Increase scale">
-          Scale +
         </button>
         <button id="ar-pin-btn" class="btn ar-control-btn" type="button" aria-label="Toggle pin">
           Pin
