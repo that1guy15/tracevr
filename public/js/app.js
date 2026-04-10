@@ -4,10 +4,12 @@ import { ImageProcessor } from './image-tools.js';
 import { ARSession } from './ar-session.js';
 import { InputManager } from './ar-input.js';
 import { ARUI } from './ar-ui.js';
+import { VRPanels } from './ar-panels.js';
 
 const imageProcessor = new ImageProcessor();
 let arSession = null;
 let inputManager = null;
+let vrPanels = null;
 const arUI = new ARUI();
 
 // ─── App State ─────────────────────────────────────────────
@@ -445,6 +447,7 @@ function wireActionButtons() {
           const ov = document.getElementById('ar-overlay');
           if (ov) ov.hidden = true;
           inputManager = null;
+          if (vrPanels) { vrPanels.dispose(); vrPanels = null; }
           showToast('AR session ended', 'info');
         };
 
@@ -465,9 +468,13 @@ function wireActionButtons() {
           console.warn('[TraceVR] DOM overlay not active — HTML controls will not be visible in VR');
         }
 
-        // Set up InputManager
+        // Set up InputManager and 3D VR panels
         const renderer = arSession.getRenderer();
         inputManager = new InputManager(renderer);
+
+        // Create 3D WebGL panels (visible in VR, unlike HTML DOM overlay)
+        vrPanels = new VRPanels(renderer.scene);
+        vrPanels.updateSettings(state.settings);
 
         inputManager.onPin = (isPinned) => {
           arUI.updatePinState(isPinned);
@@ -482,6 +489,18 @@ function wireActionButtons() {
           arUI.setOutline(state.settings.outline);
         };
         inputManager.onSettingsToggle = () => {
+          // Toggle 3D WebGL settings panel (visible in VR)
+          if (vrPanels) {
+            vrPanels._settingsVisible = !vrPanels._settingsVisible;
+            vrPanels.showSettings(vrPanels._settingsVisible);
+            if (vrPanels._settingsVisible) {
+              vrPanels.updateSettings(state.settings);
+              // Position relative to XR camera
+              const xrCamera = renderer.renderer?.xr?.getCamera?.();
+              if (xrCamera) vrPanels.updatePosition(xrCamera);
+            }
+          }
+          // Also toggle HTML toolbar as fallback
           const toolbarBody = document.getElementById('ar-toolbar-body');
           if (toolbarBody) toolbarBody.hidden = !toolbarBody.hidden;
         };
@@ -521,6 +540,15 @@ function wireActionButtons() {
           const currentScale = renderer.getScale();
           state.settings.scale = parseFloat(currentScale.toFixed(1));
           arUI.updateScale(currentScale);
+
+          // Update 3D VR panels
+          if (vrPanels) {
+            const xrCam = renderer.renderer?.xr?.getCamera?.();
+            if (xrCam) vrPanels.updatePosition(xrCam);
+            if (vrPanels._settingsVisible) {
+              vrPanels.updateSettings(state.settings);
+            }
+          }
         };
 
         // Show AR UI overlay and sync toolbar
@@ -530,6 +558,18 @@ function wireActionButtons() {
         arUI.updatePinState(false);
         syncARToolbar();
         loadVRLibrary();
+
+        // Show 3D controls reference briefly on first entry
+        if (vrPanels) {
+          const xrCamera = renderer.renderer?.xr?.getCamera?.();
+          vrPanels.showSettings(true);
+          vrPanels.showControls(true);
+          vrPanels._settingsVisible = true;
+          vrPanels.updateSettings(state.settings);
+          // Position will happen on first frame when camera is available
+          vrPanels._needsRepositionSettings = true;
+          vrPanels._needsRepositionControls = true;
+        }
       } catch (err) {
         console.error('AR session error:', err);
         showToast('Failed to start AR session: ' + err.message, 'error');
