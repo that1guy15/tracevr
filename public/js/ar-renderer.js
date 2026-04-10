@@ -11,6 +11,11 @@ export class ARRenderer {
     this.imageHeight = 1.0;
     this.pinned = false;
     this.handles = [];
+
+    // Laser pointer rays (one per hand)
+    this._rays = {};       // { left: THREE.Line, right: THREE.Line }
+    this._cursors = {};    // { left: THREE.Mesh, right: THREE.Mesh }
+    this._hoveredHandle = null; // Currently hovered handle
   }
 
   /**
@@ -199,6 +204,7 @@ export class ARRenderer {
    * Clean up resources.
    */
   dispose() {
+    this._disposeRays();
     this._disposeHandles();
     if (this.mesh) {
       this.scene.remove(this.mesh);
@@ -226,6 +232,171 @@ export class ARRenderer {
     this.pinned = false;
     this.setHandlesVisible(true);
     this.updateHandlePositions();
+  }
+
+  // ── Laser Pointer Ray ──────────────────────────────────────────────
+
+  /**
+   * Create or get a laser ray + cursor for the given hand.
+   * @param {string} hand — 'left' or 'right'
+   */
+  _ensureRay(hand) {
+    if (!this.scene) return;
+
+    if (!this._rays[hand]) {
+      // Laser line — thin bright line from controller
+      const lineGeo = new THREE.BufferGeometry();
+      const positions = new Float32Array(6); // 2 points x 3 coords
+      lineGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const lineMat = new THREE.LineBasicMaterial({
+        color: 0x00E5A0,
+        transparent: true,
+        opacity: 0.6,
+        depthTest: false,
+      });
+      const ray = new THREE.Line(lineGeo, lineMat);
+      ray.renderOrder = 998;
+      ray.frustumCulled = false;
+      ray.visible = false;
+      this.scene.add(ray);
+      this._rays[hand] = ray;
+    }
+
+    if (!this._cursors[hand]) {
+      // Cursor dot at the end of the ray
+      const cursorGeo = new THREE.SphereGeometry(0.015, 8, 8);
+      const cursorMat = new THREE.MeshBasicMaterial({
+        color: 0x00E5A0,
+        transparent: true,
+        opacity: 0.9,
+        depthTest: false,
+      });
+      const cursor = new THREE.Mesh(cursorGeo, cursorMat);
+      cursor.renderOrder = 998;
+      cursor.visible = false;
+      this.scene.add(cursor);
+      this._cursors[hand] = cursor;
+    }
+  }
+
+  /**
+   * Update the laser pointer ray for a hand.
+   * Call this every frame with the controller's ray data.
+   * @param {string} hand — 'left' or 'right'
+   * @param {THREE.Vector3} origin — ray start (controller position)
+   * @param {THREE.Vector3} direction — ray direction (normalized)
+   * @param {number} maxLength — max ray length in meters (default 5)
+   */
+  updateRay(hand, origin, direction, maxLength = 5) {
+    this._ensureRay(hand);
+    const ray = this._rays[hand];
+    const cursor = this._cursors[hand];
+    if (!ray || !cursor) return;
+
+    ray.visible = true;
+    cursor.visible = true;
+
+    // End point of ray
+    const end = origin.clone().add(direction.clone().multiplyScalar(maxLength));
+
+    // Check if ray is near any handle — shorten ray to handle distance
+    let hitHandle = null;
+    let hitDist = maxLength;
+
+    if (this.handles.length > 0) {
+      const dir = direction.clone().normalize();
+      for (const handle of this.handles) {
+        if (!handle.visible) continue;
+        const toHandle = handle.position.clone().sub(origin);
+        const t = toHandle.dot(dir);
+        if (t < 0 || t > maxLength) continue;
+        const closest = origin.clone().add(dir.clone().multiplyScalar(t));
+        const dist = closest.distanceTo(handle.position);
+        if (dist < 0.25 && t < hitDist) {
+          hitDist = t;
+          hitHandle = handle;
+        }
+      }
+    }
+
+    // Update ray line geometry
+    const positions = ray.geometry.attributes.position.array;
+    positions[0] = origin.x;
+    positions[1] = origin.y;
+    positions[2] = origin.z;
+
+    if (hitHandle) {
+      // Ray ends at the handle
+      positions[3] = hitHandle.position.x;
+      positions[4] = hitHandle.position.y;
+      positions[5] = hitHandle.position.z;
+      cursor.position.copy(hitHandle.position);
+
+      // Change cursor and ray color to yellow when hovering a handle
+      ray.material.color.set(0xFFD700);
+      ray.material.opacity = 0.9;
+      cursor.material.color.set(0xFFD700);
+      cursor.scale.set(2, 2, 2); // Bigger cursor on handle
+    } else {
+      positions[3] = end.x;
+      positions[4] = end.y;
+      positions[5] = end.z;
+      cursor.position.copy(end);
+
+      // Default green color
+      ray.material.color.set(0x00E5A0);
+      ray.material.opacity = 0.6;
+      cursor.material.color.set(0x00E5A0);
+      cursor.scale.set(1, 1, 1);
+    }
+
+    ray.geometry.attributes.position.needsUpdate = true;
+
+    // Highlight/unhighlight handles on hover
+    if (hitHandle !== this._hoveredHandle) {
+      // Unhighlight old
+      if (this._hoveredHandle && this._hoveredHandle.userData._originalColor) {
+        this._hoveredHandle.material.color.set(this._hoveredHandle.userData._originalColor);
+        this._hoveredHandle.scale.set(1, 1, 1);
+      }
+      // Highlight new
+      if (hitHandle) {
+        hitHandle.userData._originalColor = hitHandle.material.color.getHex();
+        hitHandle.material.color.set(0xFFD700);
+        hitHandle.scale.set(1.5, 1.5, 1.5);
+      }
+      this._hoveredHandle = hitHandle;
+    }
+  }
+
+  /**
+   * Hide a specific hand's ray.
+   * @param {string} hand
+   */
+  hideRay(hand) {
+    if (this._rays[hand]) this._rays[hand].visible = false;
+    if (this._cursors[hand]) this._cursors[hand].visible = false;
+  }
+
+  /**
+   * Dispose all ray visuals.
+   */
+  _disposeRays() {
+    for (const hand of ['left', 'right']) {
+      if (this._rays[hand]) {
+        this.scene?.remove(this._rays[hand]);
+        this._rays[hand].geometry.dispose();
+        this._rays[hand].material.dispose();
+      }
+      if (this._cursors[hand]) {
+        this.scene?.remove(this._cursors[hand]);
+        this._cursors[hand].geometry.dispose();
+        this._cursors[hand].material.dispose();
+      }
+    }
+    this._rays = {};
+    this._cursors = {};
+    this._hoveredHandle = null;
   }
 
   // ── Corner Handle Methods ──────────────────────────────────────────

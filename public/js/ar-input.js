@@ -181,6 +181,12 @@ export class InputManager {
       const xOrAPressed = buttons[X_OR_A]?.pressed || false;
       const yOrBPressed = buttons[Y_OR_B]?.pressed || false;
 
+      // ─── UPDATE LASER POINTER RAY ───
+      const ray = this._getControllerRay(source, frame, refSpace);
+      if (ray && this.ar.updateRay) {
+        this.ar.updateRay(hand, ray.origin, ray.direction);
+      }
+
       // ─── TWO-POINT PLACEMENT MODE ───
       if (this._placementMode) {
         if (this._justPressed(hand, TRIGGER, triggerPressed)) {
