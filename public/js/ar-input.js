@@ -317,12 +317,15 @@ export class InputManager {
 
     if (isPinned) return;
 
-    // Grip: Reset position
+    // Grip: Emergency reset to default position/scale (always works)
     if (this._justPressed('left', GRIP, gripPressed)) {
       this._pushUndo();
-      // Get the XR camera from the renderer
-      const xrCamera = this.ar.renderer?.xr?.getCamera?.();
-      this.ar.resetPosition(xrCamera || this.ar.camera);
+      if (this.ar.resetToDefault) {
+        this.ar.resetToDefault();
+      } else {
+        const xrCamera = this.ar.renderer?.xr?.getCamera?.();
+        this.ar.resetPosition(xrCamera || this.ar.camera);
+      }
     }
 
     // Thumbstick: Fine-tune position (secondary to grab-to-move)

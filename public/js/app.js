@@ -448,13 +448,22 @@ function wireActionButtons() {
           showToast('AR session ended', 'info');
         };
 
-        // CRITICAL: Unhide the overlay BEFORE requestSession.
-        // The browser ignores hidden elements as DOM overlay roots.
+        // CRITICAL: Unhide and force render the overlay BEFORE requestSession.
+        // The browser ignores hidden/unrendered elements as DOM overlay roots.
         const overlayEl = document.getElementById('ar-overlay');
-        if (overlayEl) overlayEl.hidden = false;
+        if (overlayEl) {
+          overlayEl.hidden = false;
+          overlayEl.style.display = 'flex';
+          overlayEl.offsetHeight; // Force synchronous reflow
+        }
 
         // Start the AR session with DOM overlay for in-VR HTML controls
         await arSession.start(dataURL, state.settings, overlayEl);
+
+        // Check DOM overlay status and log for debugging
+        if (!arSession.domOverlayActive) {
+          console.warn('[TraceVR] DOM overlay not active — HTML controls will not be visible in VR');
+        }
 
         // Set up InputManager
         const renderer = arSession.getRenderer();

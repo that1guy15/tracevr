@@ -215,6 +215,19 @@ export class ARRenderer {
     this.camera = null;
   }
 
+  /**
+   * Emergency reset — puts image back to default position/scale regardless of state.
+   */
+  resetToDefault() {
+    if (!this.mesh) return;
+    this.mesh.position.set(0, 1.5, -2);
+    this.mesh.rotation.set(0, 0, 0);
+    this.mesh.scale.set(1, 1, 1);
+    this.pinned = false;
+    this.setHandlesVisible(true);
+    this.updateHandlePositions();
+  }
+
   // ── Corner Handle Methods ──────────────────────────────────────────
 
   /**
@@ -223,12 +236,13 @@ export class ARRenderer {
    */
   _createHandles() {
     const cornerNames = ['tl', 'tr', 'bl', 'br'];
-    const handleGeo = new THREE.SphereGeometry(0.03, 8, 8);
-    // MeshStandardMaterial supports emissive glow for visibility in AR
-    const handleMat = new THREE.MeshStandardMaterial({
+    // Larger handles (0.05m radius = ~4" diameter) for easier grabbing in VR
+    const handleGeo = new THREE.SphereGeometry(0.05, 12, 12);
+    // Use MeshBasicMaterial — self-illuminated, no lighting needed, always visible
+    const handleMat = new THREE.MeshBasicMaterial({
       color: 0x00E5A0,
-      emissive: 0x00E5A0,
-      emissiveIntensity: 1.0,
+      transparent: true,
+      opacity: 0.8,
       depthWrite: false,
     });
 
@@ -319,9 +333,11 @@ export class ARRenderer {
     // Maintain aspect ratio using whichever dimension gives a larger scale
     const scaleFromW = newWidth / this.imageWidth;
     const scaleFromH = newHeight / this.imageHeight;
-    const scaleFactor = Math.max(scaleFromW, scaleFromH);
+    let scaleFactor = Math.max(scaleFromW, scaleFromH);
 
-    if (scaleFactor <= 0) return; // Prevent zero/negative scale
+    // Enforce minimum scale — image can never shrink below 0.1m width
+    const minScale = 0.1 / this.imageWidth;
+    scaleFactor = Math.max(scaleFactor, minScale);
 
     this.mesh.scale.set(scaleFactor, scaleFactor, 1);
     this.mesh.position.set(
@@ -340,7 +356,7 @@ export class ARRenderer {
    * @param {number} maxDistance — maximum distance from ray to handle center (default 0.15m)
    * @returns {THREE.Mesh|null} the closest handle mesh, or null
    */
-  getClosestHandle(rayOrigin, rayDirection, maxDistance = 0.15) {
+  getClosestHandle(rayOrigin, rayDirection, maxDistance = 0.25) {
     if (this.handles.length === 0) return null;
 
     let closest = null;
@@ -417,7 +433,11 @@ export class ARRenderer {
     // Calculate scale to fit, maintaining aspect ratio
     const scaleFromW = spanWidth / this.imageWidth;
     const scaleFromH = spanHeight / this.imageHeight;
-    const scaleFactor = Math.max(scaleFromW, scaleFromH);
+    let scaleFactor = Math.max(scaleFromW, scaleFromH);
+
+    // Enforce minimum scale
+    const minScale = 0.1 / this.imageWidth;
+    scaleFactor = Math.max(scaleFactor, minScale);
 
     if (scaleFactor <= 0) return;
 

@@ -59,6 +59,15 @@ export class ARSession {
 
     this._active = true;
 
+    // Check if DOM overlay was actually granted
+    if (this.xrSession.domOverlayState) {
+      console.log('[TraceVR] DOM overlay type:', this.xrSession.domOverlayState.type);
+      this.domOverlayActive = true;
+    } else {
+      console.warn('[TraceVR] DOM overlay was NOT granted by the browser');
+      this.domOverlayActive = false;
+    }
+
     // Get reference space
     this.refSpace = await this.xrSession.requestReferenceSpace('local-floor');
 
