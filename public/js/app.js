@@ -446,6 +446,12 @@ function wireActionButtons() {
           arUI.hide();
           const ov = document.getElementById('ar-overlay');
           if (ov) ov.hidden = true;
+          // Restore main app UI
+          const appRestore = document.getElementById('app');
+          if (appRestore) appRestore.style.display = '';
+          // Remove XR canvas if still in DOM
+          const deadCanvas = document.querySelector('canvas[data-xr]');
+          if (deadCanvas) deadCanvas.remove();
           inputManager = null;
           if (vrPanels) { vrPanels.dispose(); vrPanels = null; }
           showToast('AR session ended', 'info');
@@ -463,18 +469,45 @@ function wireActionButtons() {
         // Start the AR session with DOM overlay for in-VR HTML controls
         await arSession.start(dataURL, state.settings, overlayEl);
 
-        // Check DOM overlay status and log for debugging
+        // Force the overlay ON TOP of the WebGL canvas.
+        // DOM overlay compositing may not work in emulators or some browsers,
+        // so we manually ensure correct stacking order.
+        const arRenderer = arSession.getRenderer();
+        const xrCanvas = arRenderer.renderer?.domElement;
+        if (xrCanvas) {
+          // Ensure canvas is in the DOM and behind the overlay
+          if (!xrCanvas.parentElement) document.body.appendChild(xrCanvas);
+          xrCanvas.style.position = 'fixed';
+          xrCanvas.style.inset = '0';
+          xrCanvas.style.width = '100%';
+          xrCanvas.style.height = '100%';
+          xrCanvas.style.zIndex = '999';
+        }
+        if (overlayEl) {
+          // Re-append overlay so it's AFTER the canvas in DOM order
+          document.body.appendChild(overlayEl);
+          overlayEl.style.zIndex = '1000';
+          overlayEl.style.position = 'fixed';
+          overlayEl.style.inset = '0';
+          overlayEl.style.display = 'flex';
+        }
+
+        // Hide the main app UI so it doesn't show behind/over the AR view
+        const appEl = document.getElementById('app');
+        if (appEl) appEl.style.display = 'none';
+
+        // Log DOM overlay status
         if (!arSession.domOverlayActive) {
-          console.warn('[TraceVR] DOM overlay not active — HTML controls will not be visible in VR');
+          console.warn('[TraceVR] DOM overlay not granted by browser — using manual overlay stacking');
+        } else {
+          console.log('[TraceVR] DOM overlay active:', arSession.xrSession?.domOverlayState?.type);
         }
 
         // Set up InputManager and 3D VR panels
         const renderer = arSession.getRenderer();
         inputManager = new InputManager(renderer);
 
-        // Create 3D WebGL panels (visible in VR, unlike HTML DOM overlay)
-        vrPanels = new VRPanels(renderer.scene);
-        vrPanels.updateSettings(state.settings);
+        // 3D VR panels removed — DOM overlay toolbar provides all controls
 
         inputManager.onPin = (isPinned) => {
           arUI.updatePinState(isPinned);
@@ -489,18 +522,7 @@ function wireActionButtons() {
           arUI.setOutline(state.settings.outline);
         };
         inputManager.onSettingsToggle = () => {
-          // Toggle 3D WebGL settings panel (visible in VR)
-          if (vrPanels) {
-            vrPanels._settingsVisible = !vrPanels._settingsVisible;
-            vrPanels.showSettings(vrPanels._settingsVisible);
-            if (vrPanels._settingsVisible) {
-              vrPanels.updateSettings(state.settings);
-              // Position relative to XR camera
-              const xrCamera = renderer.renderer?.xr?.getCamera?.();
-              if (xrCamera) vrPanels.updatePosition(xrCamera);
-            }
-          }
-          // Also toggle HTML toolbar as fallback
+          // Toggle the HTML toolbar
           const toolbarBody = document.getElementById('ar-toolbar-body');
           if (toolbarBody) toolbarBody.hidden = !toolbarBody.hidden;
         };
@@ -510,22 +532,124 @@ function wireActionButtons() {
         inputManager.onUndo = () => {
           showToast('Undo', 'info');
         };
-        inputManager.onPlacementStep = (step) => {
-          const statusEl = document.getElementById('ar-placement-text');
-          if (statusEl) statusEl.textContent = 'Now point at opposite corner, pull trigger';
-        };
-        inputManager.onPlacementComplete = () => {
-          const statusEl = document.getElementById('ar-placement-status');
-          if (statusEl) statusEl.hidden = true;
-          showToast('Image placed', 'success');
-        };
         inputManager.onCornerSelected = (cornerName) => {
           if (cornerName) {
-            showToast(`Corner selected — now click where to place it`, 'info');
+            renderer.showStatus('Aim where to place corner, pull trigger');
           }
         };
         inputManager.onCornerPlaced = () => {
-          showToast('Corner placed', 'success');
+          renderer.showStatus('Corner placed');
+          setTimeout(() => renderer.hideStatus(), 1500);
+        };
+        inputManager.onDepthChange = (depth) => {
+          // Depth change — could update a display if needed
+        };
+
+        // Close button in 3D scene — ends the AR session
+        renderer.onCloseRequest = () => {
+          if (arSession?.isActive()) arSession.stop();
+        };
+
+        // Create 3D HUD buttons (visible in VR, unlike DOM overlay)
+        // Lock button — locks the image in place so it can't be moved while tracing
+        renderer.createHudButton('lock', 'Lock', 'rgba(0, 229, 160, 0.85)', '#ffffff', () => {
+          renderer.setPinned(true);
+          renderer.setHandlesVisible(false);
+          renderer.showStatus('Locked');
+          setTimeout(() => renderer.hideStatus(), 1500);
+          renderer.updateHudButtonLabel('lock', 'Unlock');
+          renderer._hudButtons['lock'].callback = () => {
+            renderer.setPinned(false);
+            renderer.setHandlesVisible(true);
+            renderer.showStatus('Unlocked');
+            setTimeout(() => renderer.hideStatus(), 1500);
+            renderer.updateHudButtonLabel('lock', 'Lock');
+            renderer._hudButtons['lock'].callback = renderer._hudButtons['lock']._originalCallback;
+          };
+          renderer._hudButtons['lock']._originalCallback = renderer._hudButtons['lock'].callback;
+        });
+        // Store original callback for toggle
+        renderer._hudButtons['lock']._originalCallback = renderer._hudButtons['lock'].callback;
+        renderer.createHudButton('opacity', 'Opacity', 'rgba(42, 42, 58, 0.85)', '#e0e0e0', () => {
+          const op = renderer.mesh?.material.opacity || 0.6;
+          const current = Math.round(op * 100);
+          const CYCLE = [25, 50, 75, 100];
+          const idx = CYCLE.indexOf(current);
+          const next = CYCLE[(idx + 1) % CYCLE.length];
+          renderer.setOpacity(next / 100);
+          state.settings.opacity = next;
+          renderer.updateHudButtonLabel('opacity', `Opacity ${next}%`);
+        });
+        renderer.createHudButton('pin', 'Pin', 'rgba(42, 42, 58, 0.85)', '#e0e0e0', () => {
+          renderer.setPinned(!renderer.pinned);
+          renderer.updateHudButtonLabel('pin', renderer.pinned ? 'Unpin' : 'Pin');
+          if (renderer.pinned) arUI.showLocked();
+        });
+
+        // Canvas lock callbacks — hold-and-drag with preview
+        inputManager.onCanvasStep = (step) => {
+          // Corner 1 captured — show marker
+          if (inputManager._canvasPoint1) {
+            renderer.addPointMarker(inputManager._canvasPoint1);
+          }
+          renderer.showStatus('Drag to opposite corner');
+        };
+
+        inputManager.onCanvasPreview = (p1, p2) => {
+          // Live rectangle preview while trigger held
+          renderer.updatePreviewRect(p1, p2);
+        };
+
+        inputManager.onCanvasShaped = (p1, p2) => {
+          // Shape drawn — show final rectangle outline, add second marker
+          renderer.addPointMarker(p2);
+          renderer.updatePreviewRect(p1, p2, 0x00E5A0); // green = final
+          renderer.showStatus('Click Confirm to lock');
+          // Change Set Canvas button to Confirm
+          renderer.updateHudButtonLabel('setCanvas', 'Confirm');
+          renderer._hudButtons['setCanvas'].callback = () => {
+            inputManager.confirmCanvas();
+          };
+        };
+
+        inputManager.onCanvasSet = (point1, point2) => {
+          // Canvas confirmed and locked
+          renderer.clearPointMarkers();
+          renderer.removePreviewRect();
+          renderer.showStatus('Canvas locked');
+          setTimeout(() => renderer.hideStatus(), 2000);
+          // Swap buttons: hide Set Canvas/Place, show Release
+          renderer.setHudButtonVisible('setCanvas', false);
+          renderer.setHudButtonVisible('place', false);
+          renderer.createHudButton('release', 'Release', 'rgba(255, 71, 87, 0.85)', '#ffffff', () => {
+            inputManager.releaseCanvas();
+            renderer.clearPointMarkers();
+            renderer.removePreviewRect();
+            renderer.hideStatus();
+            renderer.setHudButtonVisible('setCanvas', true);
+            renderer.updateHudButtonLabel('setCanvas', 'Set Canvas');
+            renderer._hudButtons['setCanvas'].callback = startCanvasMode;
+            renderer.setHudButtonVisible('place', true);
+            renderer.removeHudButton('release');
+            renderer.showStatus('Canvas released');
+            setTimeout(() => renderer.hideStatus(), 2000);
+          });
+        };
+
+        // Placement callbacks — 3D visual feedback
+        inputManager.onPlacementStep = (step) => {
+          if (inputManager._placementPoint1) {
+            renderer.addPointMarker(inputManager._placementPoint1);
+          }
+          renderer.showStatus('Aim at opposite corner, pull trigger');
+        };
+        inputManager.onPlacementComplete = () => {
+          renderer.clearPointMarkers();
+          renderer.updateHudButtonLabel('place', 'Place');
+          renderer._hudButtons['place'].callback = startPlaceMode;
+          renderer.showStatus('Image placed');
+          setTimeout(() => renderer.hideStatus(), 2000);
+          if (renderer.setHandlesVisible) renderer.setHandlesVisible(true);
         };
 
         // Wire frame callback for controller input
@@ -541,13 +665,10 @@ function wireActionButtons() {
           state.settings.scale = parseFloat(currentScale.toFixed(1));
           arUI.updateScale(currentScale);
 
-          // Update 3D VR panels
-          if (vrPanels) {
-            const xrCam = renderer.renderer?.xr?.getCamera?.();
-            if (xrCam) vrPanels.updatePosition(xrCam);
-            if (vrPanels._settingsVisible) {
-              vrPanels.updateSettings(state.settings);
-            }
+          // Update 3D HUD positions (follows camera)
+          const xrCam = renderer.renderer?.xr?.getCamera?.();
+          if (xrCam) {
+            renderer.updateHudPositions(xrCam);
           }
         };
 
@@ -559,17 +680,9 @@ function wireActionButtons() {
         syncARToolbar();
         loadVRLibrary();
 
-        // Show 3D controls reference briefly on first entry
-        if (vrPanels) {
-          const xrCamera = renderer.renderer?.xr?.getCamera?.();
-          vrPanels.showSettings(true);
-          vrPanels.showControls(true);
-          vrPanels._settingsVisible = true;
-          vrPanels.updateSettings(state.settings);
-          // Position will happen on first frame when camera is available
-          vrPanels._needsRepositionSettings = true;
-          vrPanels._needsRepositionControls = true;
-        }
+        // Show brief instructions on entry
+        renderer.showStatus('Grip=Grab  Both Grips=Scale');
+        setTimeout(() => renderer.hideStatus(), 4000);
       } catch (err) {
         console.error('AR session error:', err);
         showToast('Failed to start AR session: ' + err.message, 'error');
@@ -662,6 +775,37 @@ function wireAROverlayButtons() {
       if (textEl) textEl.textContent = 'Point at wall corner 1, pull trigger';
       if (statusEl) statusEl.hidden = false;
       showToast('Placement mode: point and pull trigger for 2 corners', 'info');
+    });
+  }
+
+  // Set Canvas button — enters canvas lock mode
+  const setCanvasBtn = document.getElementById('ar-set-canvas-btn');
+  if (setCanvasBtn) {
+    setCanvasBtn.addEventListener('click', () => {
+      if (!arSession?.isActive() || !inputManager) return;
+      inputManager.startCanvasLockMode();
+      const statusEl = document.getElementById('ar-canvas-status');
+      const textEl = document.getElementById('ar-canvas-text');
+      if (textEl) textEl.textContent = 'Point at canvas corner 1, pull trigger';
+      if (statusEl) statusEl.hidden = false;
+      showToast('Canvas mode: point at 2 opposite corners of your canvas', 'info');
+    });
+  }
+
+  // Release Canvas button — unlocks the canvas
+  const releaseCanvasBtn = document.getElementById('ar-release-canvas-btn');
+  if (releaseCanvasBtn) {
+    releaseCanvasBtn.addEventListener('click', () => {
+      if (!arSession?.isActive() || !inputManager) return;
+      inputManager.releaseCanvas();
+      // Swap buttons back
+      const setBtn = document.getElementById('ar-set-canvas-btn');
+      const relBtn = document.getElementById('ar-release-canvas-btn');
+      const plcBtn = document.getElementById('ar-place-btn');
+      if (setBtn) setBtn.hidden = false;
+      if (relBtn) relBtn.hidden = true;
+      if (plcBtn) plcBtn.hidden = false;
+      showToast('Canvas released — image can be moved freely', 'info');
     });
   }
 

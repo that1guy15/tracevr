@@ -16,7 +16,7 @@ const Y_OR_B = 5;
 const THUMBSTICK_X = 2;
 const THUMBSTICK_Y = 3;
 
-const DEAD_ZONE = 0.20;
+const DEAD_ZONE = 0.15;
 
 const BOUNDS = {
   minY: 0.0, maxY: 4.0,
@@ -24,10 +24,15 @@ const BOUNDS = {
   minZ: -15, maxZ: 2,
 };
 
-const SPEED_NORMAL = 1.5;
+const SPEED_NORMAL = 2.0;
 const SPEED_FINE = 0.5;
 const SPEED_ROTATION = Math.PI / 2;
-const SPEED_DEPTH = 2.0;
+const SPEED_DEPTH = 3.0;
+const SPEED_SCALE = 0.5;
+
+const CURSOR_DEPTH_MIN = 0.2;
+const CURSOR_DEPTH_MAX = 10.0;
+const CURSOR_DEPTH_DEFAULT = 2.0;
 
 const OPACITY_STEPS = [25, 50, 75, 100];
 const MAX_UNDO = 10;
@@ -57,23 +62,25 @@ export class InputManager {
     this._activeInputs = {
       leftStick: false,
       rightStickX: false,
-      rightStickY: false,
+      imageDepth: false,
     };
     this._opacityIndex = 3;
 
-    // ─── Grip-grab state (hold grip to move whole image) ────
-    this._gripGrabbing = false;
-    this._gripGrabHand = null;
-    this._gripOffset = new THREE.Vector3();
+    // ─── Grab state (VR-native: grip to grab, drag, resize) ────
+    this._grips = { left: false, right: false };  // current grip state per hand
+    this._grabMode = null;          // 'move' | 'corner' | 'pinch' | null
+    this._grabHand = null;          // hand that initiated grab
+    this._grabOffset = new THREE.Vector3();
+    this._grabCorner = null;        // corner name if dragging a corner handle
+    this._pinchStartDist = 0;       // distance between hands at pinch start
+    this._pinchStartScale = 1;      // image scale at pinch start
+    this._handPositions = { left: null, right: null };
 
-    // ─── Corner selection state (click-to-select, click-to-place) ────
-    this._selectedCorner = null;  // 'tl'|'tr'|'bl'|'br' or null
+    // ─── Depth cursor state ─────────────────────────────
+    this._cursorDepth = CURSOR_DEPTH_DEFAULT;
 
-    // ─── Two-point placement state ──────────
-    this._placementMode = false;
-    this._placementPoint1 = null;
-    this.onPlacementComplete = null;
-    this.onPlacementStep = null;
+    // ─── Canvas locked state ─────────────────
+    this._canvasLocked = false;
 
     // Event callbacks
     this.onPin = null;
@@ -84,6 +91,11 @@ export class InputManager {
     this.onFineMode = null;
     this.onCornerSelected = null;   // (cornerName: string|null) => void
     this.onCornerPlaced = null;     // () => void
+    this.onDepthChange = null;      // (depth: number) => void
+    this.onCanvasSet = null;        // (point1, point2) => void — final lock
+    this.onCanvasStep = null;       // (step: number) => void — corner 1 placed
+    this.onCanvasPreview = null;    // (point1, currentPos) => void — live preview while dragging
+    this.onCanvasShaped = null;     // (point1, point2) => void — shape drawn, waiting confirm
   }
 
   _pushUndo() {
@@ -135,6 +147,17 @@ export class InputManager {
   }
 
   /**
+   * Compute the 3D world position along a ray at the current cursor depth.
+   * @param {{ origin: THREE.Vector3, direction: THREE.Vector3 }|null} ray
+   * @returns {THREE.Vector3|null}
+   */
+  _getCursorPosition(ray) {
+    if (!ray) return null;
+    const dir = ray.direction.clone().normalize();
+    return ray.origin.clone().add(dir.multiplyScalar(this._cursorDepth));
+  }
+
+  /**
    * Deselect the currently selected corner.
    */
   deselectCorner() {
@@ -157,6 +180,36 @@ export class InputManager {
     this._placementPoint1 = null;
   }
 
+  startCanvasLockMode() {
+    this.deselectCorner();
+    this._canvasLockMode = true;
+    this._canvasPoint1 = null;
+  }
+
+  cancelCanvasLockMode() {
+    this._canvasLockMode = false;
+    this._canvasPoint1 = null;
+    this._canvasPoint2 = null;
+    this._canvasDragging = false;
+    this._canvasConfirmed = false;
+  }
+
+  confirmCanvas() {
+    if (this._canvasPoint1 && this._canvasPoint2) {
+      if (this.onCanvasSet) this.onCanvasSet(this._canvasPoint1, this._canvasPoint2);
+      this._canvasLockMode = false;
+      this._canvasPoint1 = null;
+      this._canvasPoint2 = null;
+      this._canvasConfirmed = false;
+      this._canvasLocked = true;
+    }
+  }
+
+  releaseCanvas() {
+    this._canvasLocked = false;
+    if (this.ar.releaseCanvas) this.ar.releaseCanvas();
+  }
+
   // ─── Main update loop ──────────────────────────────────
   update(session, frame, refSpace, deltaTime) {
     if (!this.ar.mesh) return;
@@ -164,6 +217,8 @@ export class InputManager {
     const inputSources = session.inputSources;
     if (!inputSources) return;
 
+    // Collect both hands' data first (needed for two-hand pinch)
+    const hands = {};
     for (const source of inputSources) {
       if (!source.gamepad || !source.handedness) continue;
       const hand = source.handedness;
@@ -173,155 +228,197 @@ export class InputManager {
       const buttons = gp.buttons;
       const axes = gp.axes;
 
-      const stickX = applyDeadZone(axes[THUMBSTICK_X] || 0);
-      const stickY = applyDeadZone(axes[THUMBSTICK_Y] || 0);
+      hands[hand] = {
+        source, gp, buttons, axes,
+        stickX: applyDeadZone(axes[THUMBSTICK_X] || 0),
+        stickY: applyDeadZone(axes[THUMBSTICK_Y] || 0),
+        triggerPressed: buttons[TRIGGER]?.pressed || false,
+        gripPressed: buttons[GRIP]?.pressed || false,
+        xOrAPressed: buttons[X_OR_A]?.pressed || false,
+        yOrBPressed: buttons[Y_OR_B]?.pressed || false,
+        ray: this._getControllerRay(source, frame, refSpace),
+        controllerPos: this._getControllerPosition(source, frame, refSpace),
+      };
+    }
 
-      const triggerPressed = buttons[TRIGGER]?.pressed || false;
-      const gripPressed = buttons[GRIP]?.pressed || false;
-      const xOrAPressed = buttons[X_OR_A]?.pressed || false;
-      const yOrBPressed = buttons[Y_OR_B]?.pressed || false;
-
-      // ─── UPDATE LASER POINTER RAY ───
-      const ray = this._getControllerRay(source, frame, refSpace);
-      if (ray && this.ar.updateRay) {
-        this.ar.updateRay(hand, ray.origin, ray.direction);
+    // Update laser rays
+    for (const [hand, h] of Object.entries(hands)) {
+      if (h.ray && this.ar.updateRay) {
+        this.ar.updateRay(hand, h.ray.origin, h.ray.direction, this._cursorDepth);
       }
+      this._handPositions[hand] = h.controllerPos;
+      this._grips[hand] = h.gripPressed;
+    }
 
-      // ─── TWO-POINT PLACEMENT MODE ───
-      if (this._placementMode) {
-        if (this._justPressed(hand, TRIGGER, triggerPressed)) {
-          const pos = this._getControllerPosition(source, frame, refSpace);
-          if (pos) {
-            if (!this._placementPoint1) {
-              this._placementPoint1 = pos.clone();
-              if (this.onPlacementStep) this.onPlacementStep(1);
-            } else {
-              if (this.ar.placeFromTwoPoints) {
-                this._pushUndo();
-                this.ar.placeFromTwoPoints(this._placementPoint1, pos);
-              }
-              this._placementMode = false;
-              this._placementPoint1 = null;
-              if (this.ar.setHandlesVisible) this.ar.setHandlesVisible(true);
-              if (this.onPlacementComplete) this.onPlacementComplete();
-            }
-          }
+    // ─── HUD BUTTONS: Either hand trigger can press them ───
+    let hudButtonFired = false;
+    for (const [hand, h] of Object.entries(hands)) {
+      if (this._justPressed(hand, TRIGGER, h.triggerPressed) && h.ray) {
+        const hitBtn = this.ar.checkHudButtonHit?.(h.ray.origin, h.ray.direction);
+        if (hitBtn) {
+          this.ar.fireHudButton(hitBtn);
+          hudButtonFired = true;
+          break;
         }
-        // Update button states and continue to next source
-        this._prevButtons[hand][TRIGGER] = triggerPressed;
-        this._prevButtons[hand][GRIP] = gripPressed;
-        this._prevButtons[hand][X_OR_A] = xOrAPressed;
-        this._prevButtons[hand][Y_OR_B] = yOrBPressed;
-        continue;
       }
+    }
 
-      // ─── TRIGGER: Corner select/place ───
-      if (!this.ar.pinned) {
-        this._handleTriggerCorner(hand, triggerPressed, source, frame, refSpace);
+    // ─── CANVAS LOCKED: only allow buttons and HUD ───
+    if (this._canvasLocked) {
+      for (const [hand, h] of Object.entries(hands)) {
+        if (hand === 'left') this._processLeftButtons(h.xOrAPressed, h.yOrBPressed);
+        if (hand === 'right') this._processRightButtons(h.xOrAPressed, h.yOrBPressed, h.gripPressed);
+        this._prevButtons[hand][TRIGGER] = h.triggerPressed;
+        this._prevButtons[hand][GRIP] = h.gripPressed;
+        this._prevButtons[hand][X_OR_A] = h.xOrAPressed;
+        this._prevButtons[hand][Y_OR_B] = h.yOrBPressed;
       }
+      return;
+    }
 
-      // ─── GRIP: Grab and move whole image ───
-      if (!this.ar.pinned) {
-        this._handleGripGrab(hand, gripPressed, source, frame, refSpace);
-      }
+    // ─── VR-NATIVE GRAB SYSTEM ───
+    if (!this.ar.pinned && !hudButtonFired) {
+      this._processGrabs(hands, dt);
+    }
 
-      // ─── Left hand buttons ───
+    // ─── Per-hand processing ───
+    for (const [hand, h] of Object.entries(hands)) {
+      // Left trigger = fine mode
       if (hand === 'left') {
-        this._processLeftButtons(xOrAPressed, yOrBPressed);
-      }
-
-      // ─── Right hand buttons ───
-      if (hand === 'right') {
-        this._processRightButtons(xOrAPressed, yOrBPressed, gripPressed);
-      }
-
-      // ─── Thumbsticks (both hands, only when not grabbing) ───
-      if (!this._gripGrabbing && !this.ar.pinned) {
-        if (hand === 'left') {
-          this._processLeftStick(stickX, stickY, dt);
-        } else {
-          this._processRightStick(stickX, stickY, dt);
+        const wasFine = this._fineModeActive;
+        this._fineModeActive = h.triggerPressed;
+        if (wasFine !== this._fineModeActive && this.onFineMode) {
+          this.onFineMode(this._fineModeActive);
         }
       }
 
-      this._prevButtons[hand][TRIGGER] = triggerPressed;
-      this._prevButtons[hand][GRIP] = gripPressed;
-      this._prevButtons[hand][X_OR_A] = xOrAPressed;
-      this._prevButtons[hand][Y_OR_B] = yOrBPressed;
+      // Buttons
+      if (hand === 'left') this._processLeftButtons(h.xOrAPressed, h.yOrBPressed);
+      if (hand === 'right') this._processRightButtons(h.xOrAPressed, h.yOrBPressed, h.gripPressed);
+
+      // Thumbsticks (when not grabbing)
+      if (!this._grabMode && !this.ar.pinned) {
+        if (hand === 'left') {
+          this._processLeftStick(h.stickX, h.stickY, dt);
+        } else {
+          this._processRightStick(h.stickX, dt);
+          this._processImageDepth(h.stickY, dt);
+        }
+      }
+
+      this._prevButtons[hand][TRIGGER] = h.triggerPressed;
+      this._prevButtons[hand][GRIP] = h.gripPressed;
+      this._prevButtons[hand][X_OR_A] = h.xOrAPressed;
+      this._prevButtons[hand][Y_OR_B] = h.yOrBPressed;
     }
   }
 
-  // ─── TRIGGER: Corner select / place ─────────────────────
-  _handleTriggerCorner(hand, triggerPressed, source, frame, refSpace) {
-    if (!this._justPressed(hand, TRIGGER, triggerPressed)) return;
+  // ─── VR-NATIVE GRAB SYSTEM ─────────────────────────────
+  _processGrabs(hands, dt) {
+    const leftGrip = hands.left?.gripPressed || false;
+    const rightGrip = hands.right?.gripPressed || false;
+    const leftPos = hands.left?.controllerPos;
+    const rightPos = hands.right?.controllerPos;
+    const rightRay = hands.right?.ray;
+    const leftRay = hands.left?.ray;
 
-    const ray = this._getControllerRay(source, frame, refSpace);
-    const controllerPos = this._getControllerPosition(source, frame, refSpace);
-    if (!controllerPos) return;
+    const bothGrip = leftGrip && rightGrip;
+    const bothPos = leftPos && rightPos;
 
-    if (this._selectedCorner === null) {
-      // No corner selected — try to select one
-      if (ray && this.ar.getClosestHandle) {
-        const handle = this.ar.getClosestHandle(ray.origin, ray.direction);
+    // ─── UPGRADE: if already moving and second hand grips, switch to pinch ───
+    if (this._grabMode === 'move' && bothGrip && bothPos) {
+      this._grabMode = 'pinch';
+      this._pinchStartDist = leftPos.distanceTo(rightPos);
+      this._pinchStartScale = this.ar.getScale();
+      return;
+    }
+
+    // ─── CONTINUE existing grab ───
+    if (this._grabMode === 'pinch') {
+      if (bothGrip && bothPos) {
+        const currentDist = leftPos.distanceTo(rightPos);
+        const ratio = currentDist / Math.max(this._pinchStartDist, 0.01);
+        const newScale = Math.max(0.05, Math.min(5.0, this._pinchStartScale * ratio));
+        this.ar.setScale(newScale);
+      } else {
+        this._grabMode = null;
+      }
+      return;
+    }
+
+    if (this._grabMode === 'corner') {
+      if (rightGrip) {
+        // Drag corner to where the laser POINTS (cursor position), not hand position
+        const cursorPos = this._getCursorPosition(rightRay);
+        if (cursorPos && this.ar.resizeFromCorner) {
+          this.ar.resizeFromCorner(this._grabCorner, cursorPos);
+        }
+      } else {
+        if (this.ar.highlightHandle) this.ar.highlightHandle(null);
+        this._grabMode = null;
+        this._grabCorner = null;
+      }
+      return;
+    }
+
+    if (this._grabMode === 'move') {
+      const handPos = hands[this._grabHand]?.controllerPos;
+      const handGrip = hands[this._grabHand]?.gripPressed;
+      if (handGrip && handPos) {
+        const newPos = clampPosition(
+          handPos.x + this._grabOffset.x,
+          handPos.y + this._grabOffset.y,
+          handPos.z + this._grabOffset.z
+        );
+        this.ar.setPosition(newPos.x, newPos.y, newPos.z);
+      } else {
+        this._grabMode = null;
+        this._grabHand = null;
+      }
+      return;
+    }
+
+    // ─── START new grab ───
+    if (this._grabMode) return; // already in a mode
+
+    // Right grip just pressed
+    if (rightGrip && this._justPressed('right', GRIP, rightGrip)) {
+      // Check if pointing very close to a corner handle (tight 0.08m threshold)
+      if (rightRay) {
+        const handle = this.ar.getClosestHandle?.(rightRay.origin, rightRay.direction, 0.08);
         if (handle) {
-          this._selectedCorner = handle.userData.corner;
-          // Highlight the selected corner
-          if (this.ar.highlightHandle) {
-            this.ar.highlightHandle(this._selectedCorner);
-          }
-          if (this.onCornerSelected) this.onCornerSelected(this._selectedCorner);
+          this._grabMode = 'corner';
+          this._grabCorner = handle.userData.corner;
+          this._pushUndo();
+          if (this.ar.highlightHandle) this.ar.highlightHandle(this._grabCorner);
           return;
         }
       }
-      // Clicked trigger but didn't hit a corner — do nothing
-    } else {
-      // A corner IS selected — place it at the controller position
-      this._pushUndo();
-      if (this.ar.resizeFromCorner) {
-        this.ar.resizeFromCorner(this._selectedCorner, controllerPos);
+
+      // Not near a corner — grab whole image
+      if (rightPos) {
+        this._grabMode = 'move';
+        this._grabHand = 'right';
+        this._pushUndo();
+        const imagePos = this.ar.getPosition();
+        this._grabOffset.set(
+          imagePos.x - rightPos.x,
+          imagePos.y - rightPos.y,
+          imagePos.z - rightPos.z
+        );
       }
-      // Deselect after placing
-      this.deselectCorner();
-      if (this.onCornerPlaced) this.onCornerPlaced();
+      return;
     }
-  }
 
-  // ─── GRIP: Grab and move whole image ────────────────────
-  _handleGripGrab(hand, gripPressed, source, frame, refSpace) {
-    const controllerPos = this._getControllerPosition(source, frame, refSpace);
-    if (!controllerPos) return;
-
-    // Start grip-grab
-    if (this._justPressed(hand, GRIP, gripPressed) && !this._gripGrabbing) {
-      // Cancel any corner selection when grabbing
-      this.deselectCorner();
-
-      this._gripGrabbing = true;
-      this._gripGrabHand = hand;
+    // Left grip just pressed = reset position
+    if (leftGrip && this._justPressed('left', GRIP, leftGrip)) {
       this._pushUndo();
-
-      const imagePos = this.ar.getPosition();
-      this._gripOffset.set(
-        imagePos.x - controllerPos.x,
-        imagePos.y - controllerPos.y,
-        imagePos.z - controllerPos.z
-      );
-    }
-
-    // Continue grip-grab — move image
-    if (this._gripGrabbing && this._gripGrabHand === hand && gripPressed) {
-      const newPos = clampPosition(
-        controllerPos.x + this._gripOffset.x,
-        controllerPos.y + this._gripOffset.y,
-        controllerPos.z + this._gripOffset.z
-      );
-      this.ar.setPosition(newPos.x, newPos.y, newPos.z);
-    }
-
-    // End grip-grab
-    if (this._gripGrabbing && this._gripGrabHand === hand && this._justReleased(hand, GRIP, gripPressed)) {
-      this._gripGrabbing = false;
-      this._gripGrabHand = null;
+      const xrCamera = this.ar.renderer?.xr?.getCamera?.();
+      if (xrCamera) {
+        this.ar.resetPosition(xrCamera);
+      } else {
+        this.ar.resetToDefault();
+      }
     }
   }
 
@@ -354,7 +451,7 @@ export class InputManager {
     }
   }
 
-  // ─── Left stick: Fine-tune position ────────────────────
+  // ─── Left stick: Move image position ────────────────────
   _processLeftStick(stickX, stickY, dt) {
     const active = stickX !== 0 || stickY !== 0;
     if (active) {
@@ -362,9 +459,10 @@ export class InputManager {
         this._pushUndo();
         this._activeInputs.leftStick = true;
       }
+      const speed = this._fineModeActive ? SPEED_FINE : SPEED_NORMAL;
       const pos = this.ar.getPosition();
-      const dx = stickX * SPEED_NORMAL * dt;
-      const dy = -stickY * SPEED_NORMAL * dt;
+      const dx = stickX * speed * dt;
+      const dy = -stickY * speed * dt;
       const clamped = clampPosition(pos.x + dx, pos.y + dy, pos.z);
       this.ar.setPosition(clamped.x, clamped.y, clamped.z);
     } else {
@@ -372,9 +470,8 @@ export class InputManager {
     }
   }
 
-  // ─── Right stick: Rotate + depth ───────────────────────
-  _processRightStick(stickX, stickY, dt) {
-    // Rotate
+  // ─── Right stick X: Rotate ──────────────────────────────
+  _processRightStick(stickX, dt) {
     if (stickX !== 0) {
       if (!this._activeInputs.rightStickX) {
         this._pushUndo();
@@ -385,19 +482,31 @@ export class InputManager {
     } else {
       this._activeInputs.rightStickX = false;
     }
+  }
 
-    // Depth
+  // ─── Right stick Y: Move image in Z (when no corner selected) ──
+  _processImageDepth(stickY, dt) {
     if (stickY !== 0) {
-      if (!this._activeInputs.rightStickY) {
+      if (!this._activeInputs.imageDepth) {
         this._pushUndo();
-        this._activeInputs.rightStickY = true;
+        this._activeInputs.imageDepth = true;
       }
       const pos = this.ar.getPosition();
-      const dz = stickY * SPEED_DEPTH * dt;
+      const dz = -stickY * SPEED_DEPTH * dt;
       const clamped = clampPosition(pos.x, pos.y, pos.z + dz);
       this.ar.setPosition(clamped.x, clamped.y, clamped.z);
     } else {
-      this._activeInputs.rightStickY = false;
+      this._activeInputs.imageDepth = false;
+    }
+  }
+
+  // ─── Right stick Y: Depth cursor (when corner selected) ──
+  _processDepthStick(stickY, dt) {
+    if (stickY !== 0) {
+      // Forward push (negative stickY in WebXR) increases depth (cursor farther)
+      this._cursorDepth += -stickY * SPEED_DEPTH * dt;
+      this._cursorDepth = Math.max(CURSOR_DEPTH_MIN, Math.min(CURSOR_DEPTH_MAX, this._cursorDepth));
+      if (this.onDepthChange) this.onDepthChange(this._cursorDepth);
     }
   }
 }

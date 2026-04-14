@@ -111,4 +111,4 @@ If you have a Quest 3, you will have the best experience. Quest 2 is still very 
 
 ## License
 
-TraceVR is free and open source.
+TraceVR is free and open source, released under the [MIT License](LICENSE).

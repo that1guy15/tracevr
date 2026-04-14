@@ -54,6 +54,7 @@ function drawSettingsPanel(ctx, w, h, settings) {
   const s = settings || {};
   const opacity = s.opacity != null ? s.opacity : 60;
   const scale = s.scale != null ? s.scale : 1.0;
+  const depth = s.depth != null ? s.depth : 2.0;
   const brightness = s.brightness != null ? s.brightness : 0;
   const contrast = s.contrast != null ? s.contrast : 0;
   const invert = s.invert || false;
@@ -100,6 +101,7 @@ function drawSettingsPanel(ctx, w, h, settings) {
   const rows = [
     ['Opacity', `${Math.round(opacity)}%`],
     ['Scale', `${scale.toFixed(1)}m`],
+    ['Depth', `${depth.toFixed(2)}m`],
     ['Brightness', `${brightness}`],
     ['Contrast', `${contrast}`],
     ['Invert', invert ? 'On' : 'Off'],
@@ -144,12 +146,12 @@ function drawSettingsPanel(ctx, w, h, settings) {
 
   // Control mappings
   const controlLines = [
-    'Trigger \u2192 Select/Place corner',
-    'Grip \u2192 Move image',
+    'R Trigger \u2192 Select/Place corner',
+    'R Grip \u2192 Move image',
+    'R Grip+Stick \u2192 Scale',
+    'L Trigger(hold) \u2192 Fine mode',
     'L Grip \u2192 Reset position',
     'X \u2192 Outline | Y \u2192 Opacity',
-    'A \u2192 Undo | B \u2192 Toggle panel',
-    'Place btn \u2192 Two-point mode',
   ];
 
   ctx.font = '28px monospace';
@@ -166,7 +168,7 @@ function drawSettingsPanel(ctx, w, h, settings) {
 
 /**
  * Draw the compact controls reference onto a canvas context.
- * Canvas is 1000x600 (2x for retina, displayed on 0.35m x 0.21m quad).
+ * Canvas is 1000x750 (2x for retina, displayed on 0.35m x 0.26m quad).
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} w — canvas width in pixels
  * @param {number} h — canvas height in pixels
@@ -190,8 +192,8 @@ function drawControlsPanel(ctx, w, h) {
   const col2X = pad + colWidth + 40;
   const col3X = pad + colWidth * 2 + 40;
 
-  let headerY = 80;
-  const lineHeight = 44;
+  let headerY = 70;
+  const lineHeight = 40;
 
   // Column headers
   ctx.font = 'bold 32px monospace';
@@ -203,7 +205,7 @@ function drawControlsPanel(ctx, w, h) {
   ctx.fillText('BUTTONS', col3X, headerY);
 
   // Divider under headers
-  const divY = headerY + 26;
+  const divY = headerY + 24;
   ctx.beginPath();
   ctx.moveTo(pad + 20, Math.round(divY));
   ctx.lineTo(w - pad - 20, Math.round(divY));
@@ -211,27 +213,53 @@ function drawControlsPanel(ctx, w, h) {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  let y = divY + 40;
+  let y = divY + 36;
 
   ctx.font = '26px monospace';
   ctx.fillStyle = '#a0a0b0';
 
-  // TRIGGER column
-  ctx.fillText('1. Click green', col1X, Math.round(y));
-  ctx.fillText('   dot', col1X, Math.round(y + lineHeight));
-  ctx.fillText('2. Click', col1X, Math.round(y + lineHeight * 2));
-  ctx.fillText('   destination', col1X, Math.round(y + lineHeight * 3));
+  // LEFT column
+  ctx.fillText('L Trigger(hold)', col1X, Math.round(y));
+  ctx.fillText('  = Fine mode', col1X, Math.round(y + lineHeight));
+  ctx.fillText('L Grip = Reset', col1X, Math.round(y + lineHeight * 2));
+  ctx.fillText('L Stick = Move', col1X, Math.round(y + lineHeight * 3));
 
-  // GRIP column
-  ctx.fillText('Hold: Move', col2X, Math.round(y));
-  ctx.fillText('  image', col2X, Math.round(y + lineHeight));
-  ctx.fillText('Left: Reset', col2X, Math.round(y + lineHeight * 2));
+  // RIGHT column
+  ctx.fillText('R Trigger', col2X, Math.round(y));
+  ctx.fillText('  = Corner sel', col2X, Math.round(y + lineHeight));
+  ctx.fillText('R Grip = Drag', col2X, Math.round(y + lineHeight * 2));
+  ctx.fillText('R Grip+Y = Scale', col2X, Math.round(y + lineHeight * 3));
 
   // BUTTONS column
   ctx.fillText('X: Outline', col3X, Math.round(y));
   ctx.fillText('Y: Opacity', col3X, Math.round(y + lineHeight));
   ctx.fillText('A: Undo', col3X, Math.round(y + lineHeight * 2));
   ctx.fillText('B: Panel', col3X, Math.round(y + lineHeight * 3));
+
+  // ── Stick controls section ──
+  y += lineHeight * 4 + 16;
+
+  // Divider
+  ctx.beginPath();
+  ctx.moveTo(pad + 20, Math.round(y));
+  ctx.lineTo(w - pad - 20, Math.round(y));
+  ctx.strokeStyle = 'rgba(42, 42, 58, 0.8)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  y += 30;
+
+  // Header
+  ctx.font = 'bold 32px monospace';
+  ctx.fillStyle = '#00E5A0';
+  ctx.fillText('STICKS', col1X, Math.round(y));
+  y += 36;
+
+  ctx.font = '26px monospace';
+  ctx.fillStyle = '#a0a0b0';
+  ctx.fillText('L Stick \u2192 Move X/Y', col1X, Math.round(y));
+  ctx.fillText('R Stick X \u2192 Rotate', col2X, Math.round(y));
+  y += lineHeight;
+  ctx.fillText('R Stick Y \u2192 Depth', col1X, Math.round(y));
 }
 
 // ── VRPanels Class ─────────────────────────────────────────────────────
@@ -248,7 +276,7 @@ export class VRPanels {
     this._settingsTexture = null;
     this._settingsMesh = null;
 
-    // Controls reference panel (canvas 1000x600, quad 0.35m x 0.21m)
+    // Controls reference panel (canvas 1000x750, quad 0.35m x 0.26m)
     this._controlsCanvas = null;
     this._controlsTexture = null;
     this._controlsMesh = null;
@@ -257,6 +285,7 @@ export class VRPanels {
     this._currentSettings = {
       opacity: 60,
       scale: 1.0,
+      depth: 2.0,
       brightness: 0,
       contrast: 0,
       invert: false,
@@ -314,7 +343,7 @@ export class VRPanels {
   _initControlsPanel() {
     // 2x resolution for retina sharpness
     const canvasW = 1000;
-    const canvasH = 600;
+    const canvasH = 750;
 
     this._controlsCanvas = renderPanelCanvas(canvasW, canvasH, (ctx, w, h) => {
       drawControlsPanel(ctx, w, h);
@@ -326,8 +355,8 @@ export class VRPanels {
     this._controlsTexture.magFilter = THREE.LinearFilter;
     this._controlsTexture.generateMipmaps = false;
 
-    // Quad size in meters (0.35m x 0.21m)
-    const geometry = new THREE.PlaneGeometry(0.35, 0.21);
+    // Quad size in meters (0.35m x 0.26m)
+    const geometry = new THREE.PlaneGeometry(0.35, 0.26);
     const material = new THREE.MeshBasicMaterial({
       map: this._controlsTexture,
       transparent: true,
@@ -382,6 +411,7 @@ export class VRPanels {
     // Merge incoming values with current state
     if (settings.opacity != null) this._currentSettings.opacity = settings.opacity;
     if (settings.scale != null) this._currentSettings.scale = settings.scale;
+    if (settings.depth != null) this._currentSettings.depth = settings.depth;
     if (settings.brightness != null) this._currentSettings.brightness = settings.brightness;
     if (settings.contrast != null) this._currentSettings.contrast = settings.contrast;
     if (settings.invert != null) this._currentSettings.invert = settings.invert;
@@ -432,7 +462,7 @@ export class VRPanels {
       if (this._settingsMesh && this._settingsMesh.visible) {
         const belowSettings = this._settingsMesh.position.clone();
         // Move down by half the settings panel height + gap + half controls panel height
-        belowSettings.y -= (0.6 / 2) + 0.03 + (0.21 / 2);
+        belowSettings.y -= (0.6 / 2) + 0.03 + (0.26 / 2);
         this._controlsMesh.position.copy(belowSettings);
       } else {
         // Fallback: position to the left and below camera
